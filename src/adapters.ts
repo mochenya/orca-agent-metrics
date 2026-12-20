@@ -176,6 +176,6 @@ export class Collector {
         ? this.codex.rows
         : Array.from(this.rows.values()).sort((a, b) => a.at - b.at);
     const first = this.codex.started >= start ? this.codex.first : undefined;
-    return snapshot(f.agent, f.turns, rows, now, first);
+    return snapshot(f.agent, f.turns, rows, now, first, f.context);
   }
 }

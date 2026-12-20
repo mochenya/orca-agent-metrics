@@ -4,9 +4,9 @@ import { DatabaseSync } from "node:sqlite";
 import { appendFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { activeTab } from "../src/focus.ts";
+import { activeTab, parseContextUsage } from "../src/focus.ts";
 import { Codex, Tail, openCodeRow, agyRow } from "../src/adapters.ts";
-import { hit, compact, duration, elapsed, items, snapshot, sum } from "../src/metrics.ts";
+import { hit, hitStats, compact, duration, elapsed, items, snapshot, sum } from "../src/metrics.ts";
 
 test("active group wins over background tabs, including a switch to an editor", () => {
   const db = new DatabaseSync(":memory:");
@@ -100,20 +100,67 @@ test("OpenCode measures generation only after first token, ignores pending rows"
   assert.equal(r.duration, 3200);
   assert.equal(row({ created: 100, completed: 200 })?.speed, undefined);
 });
-test("Antigravity cannot infer a hit rate from absent writes", () => {
+test("Antigravity falls back to two-term hit rate while keeping writes unknown", () => {
   const r = agyRow(
     JSON.stringify({
       status: "DONE",
       created_at: "2026-01-01T00:00:00Z",
       input_tokens: 4,
       output_tokens: 2,
-      cache_read_tokens: 11,
+      cache_read_tokens: 16,
     }),
   )!;
-  assert.equal(hit(r), undefined);
+  assert.deepEqual(hitStats(r), { value: 80, includesWrite: false });
+  assert.equal(hit(r), 80);
   assert.equal(sum([r, { ...r, write: 0 }]).write, undefined);
-  assert.equal(hit({ read: 0, write: 0, input: 0 }), undefined);
-  assert.equal(hit({ read: 8, write: 1, input: 1 }), 80);
+  assert.equal(hitStats({ read: 0, input: 0 }), undefined);
+  assert.equal(hitStats({ read: 8, input: undefined, write: 0 }), undefined);
+  assert.deepEqual(hitStats({ read: 8, write: 1, input: 1 }), { value: 80, includesWrite: true });
+  const s = snapshot(
+    "antigravity",
+    [{ state: "completed", startedAt: 1000, completedAt: 2000 }],
+    [r],
+    2000,
+  );
+  assert.equal(s.hitIncludesWrite, false);
+  assert.match(items(s, "zh").hit[1], /不含写入项/);
+  assert.match(items(s, "en").hit[1], /excludes writes/);
+});
+test("parseContextUsage supports report and estimate payloads without faking zeros", () => {
+  assert.deepEqual(
+    parseContextUsage({
+      used: {
+        kind: "report",
+        usedTokens: 200,
+        windowTokens: 1000,
+        percentage: 20,
+      },
+    }),
+    { used: 200, window: 1000, percentage: 20, kind: "report" },
+  );
+  assert.deepEqual(
+    parseContextUsage({
+      used: {
+        kind: "estimate",
+        usage: {
+          inputTokens: 300,
+          cacheReadInputTokens: 0,
+          cacheCreationInputTokens: 0,
+        },
+      },
+      window: { tokens: 1000 },
+    }),
+    { used: 300, window: 1000, percentage: 30, kind: "estimate" },
+  );
+  assert.deepEqual(
+    parseContextUsage({
+      used: { kind: "estimate", usage: {} },
+      window: { tokens: 1000 },
+    }),
+    { used: undefined, window: 1000, percentage: undefined, kind: "estimate" },
+  );
+  assert.equal(parseContextUsage({ used: { kind: "unknown" } }), undefined);
+  assert.equal(parseContextUsage(null), undefined);
 });
 test("turn resets only the increment and work excludes idle gaps or overlap", () => {
   const turns = [

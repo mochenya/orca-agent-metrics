@@ -5,236 +5,543 @@
   <style>
     :root {
       color-scheme: light dark;
-      --line: color-mix(in srgb, currentColor 12%, transparent);
+      --bg: light-dark(#f8f9fc, #1a1c24);
+      --surface: light-dark(#ffffff, #222530);
       --soft: color-mix(in srgb, currentColor 5%, transparent);
-      --muted: light-dark(#616779, #a7afc2);
-      --accent: light-dark(#4759af, #aeb9ff);
-      --green: light-dark(#137c70, #5cd9bc);
-      --gold: light-dark(#b57729, #efb762);
+      --hover: color-mix(in srgb, currentColor 7%, transparent);
+      --line: color-mix(in srgb, currentColor 10%, transparent);
+      --line-strong: color-mix(in srgb, currentColor 16%, transparent);
+      --fg: light-dark(#1d2433, #e4e8f3);
+      --muted: light-dark(#616a7e, #9aa4ba);
+      --accent: light-dark(#4256d0, #95a7ff);
+      --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+      --read: light-dark(#0f8a78, #4fd1b8);
+      --gold: light-dark(#b57520, #f0b55e);
+      --gold-soft: color-mix(in srgb, var(--gold) 14%, transparent);
+      --danger: light-dark(#c53939, #f27474);
     }
     * {
       box-sizing: border-box;
     }
     body {
-      background: light-dark(#f8f9fc, #20222c);
       margin: 0;
-      padding: 16px;
-      color: light-dark(#263048, #e1e6f2);
+      padding: 14px 16px 16px;
+      background: var(--surface);
+      color: var(--fg);
       font:
-        13px/1.55 system-ui,
+        12.5px/1.48 system-ui,
+        -apple-system,
         sans-serif;
       font-variant-numeric: tabular-nums;
-    }
-    header,
-    .row,
-    summary,
-    .legend {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-    }
-    header {
-      font-weight: 650;
-      font-size: 15px;
     }
     button,
     select {
       font: inherit;
       color: inherit;
       background: transparent;
-      border: none;
+      border: 0;
       cursor: pointer;
-      padding: 4px;
-      border-radius: 6px;
+    }
+    .icon {
+      width: 14px;
+      height: 14px;
+      display: block;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex: 0 0 auto;
+    }
+    .flex-b {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .flex-c {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+    header {
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--line);
+    }
+    .header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+    .header-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .brand {
+      font-size: 13.5px;
+      font-weight: 650;
+      letter-spacing: -0.2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 6px;
+      border-radius: 99px;
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1.5;
+      white-space: nowrap;
+      background: var(--soft);
+      color: var(--muted);
+    }
+    .badge-warn {
+      background: var(--gold-soft);
+      color: var(--gold);
+    }
+    .badge-live {
+      background: color-mix(in srgb, var(--read) 13%, transparent);
+      color: var(--read);
+    }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+      background: var(--muted);
+      opacity: 0.7;
+    }
+    .dot-live {
+      background: var(--read);
+      opacity: 1;
+      animation: pulse 1.8s ease-in-out infinite;
+    }
+    .dot-read {
+      background: var(--read);
+      opacity: 1;
+    }
+    .dot-accent {
+      background: var(--accent);
+      opacity: 1;
+    }
+    .dot-gold {
+      background: var(--gold);
+      opacity: 1;
+    }
+    @keyframes pulse {
+      0%,
+      100% {
+        opacity: 1;
+      }
+      50% {
+        opacity: 0.45;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .dot-live {
+        animation: none;
+      }
+    }
+    .controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex: 0 0 auto;
     }
     select {
-      font-size: 12px;
+      font-size: 11px;
+      padding: 3px 6px;
+      border-radius: 6px;
       border: 1px solid var(--line);
+      background: var(--soft);
+      color: var(--muted);
+    }
+    select:hover,
+    .icon-btn:hover {
+      background: var(--hover);
+      color: var(--fg);
     }
     option {
       background: Canvas;
+      color: CanvasText;
     }
-    nav {
-      margin: 15px 0;
-      display: flex;
-      background: var(--soft);
-      border-radius: 8px;
-      padding: 3px;
-    }
-    nav button {
-      flex: 1;
-      font-size: 12px;
-      color: var(--muted);
-    }
-    button[aria-pressed="true"] {
-      color: var(--accent);
-      background: light-dark(white, #393e52);
-      box-shadow: 0 1px 3px #0001;
-      font-weight: 600;
-    }
-    small,
-    .legend,
-    th,
-    footer,
-    sub {
-      font-size: 11px;
-      color: var(--muted);
-      font-weight: 400;
-    }
-    sub {
-      vertical-align: baseline;
-    }
-    section {
-      padding: 15px 0;
-      border-bottom: 1px solid var(--line);
-    }
-    h2 {
-      margin: 0 0 9px;
-      font-size: 13px;
-      font-weight: 650;
-    }
-    .kpi {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-    }
-    strong {
-      display: block;
-      font-size: clamp(16px, 5vw, 22px);
-      font-weight: 600;
-      letter-spacing: -0.6px;
-    }
-    .kpi div:first-child,
-    .accent {
-      color: var(--accent);
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      text-align: right;
-    }
-    td,
-    th {
-      padding: 4px 0;
-    }
-    td:first-child,
-    th:first-child {
-      text-align: left;
-    }
-    td:first-child {
-      color: var(--muted);
-    }
-    .track {
-      display: flex;
-      overflow: hidden;
-      height: 8px;
+    .icon-btn {
+      width: 24px;
+      height: 24px;
       border-radius: 6px;
-      background: var(--soft);
-      margin: 8px 0;
+      border: 1px solid var(--line);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
     }
-    .track i {
-      background: var(--green);
-    }
-    .track i + i {
-      background: var(--accent);
-    }
-    .track i + i + i {
-      background: var(--gold);
-    }
-    .legend {
-      flex-wrap: wrap;
-    }
-    summary {
-      cursor: pointer;
-      padding: 7px 0;
-    }
-    summary:hover,
-    details[open] {
-      background: var(--soft);
-    }
-    details {
-      border-radius: 5px;
-      padding: 0 5px;
-    }
-    details small {
-      display: block;
-      padding-bottom: 8px;
-    }
-    summary span {
-      flex: 1;
-      max-width: 100px;
-      height: 5px;
-      background: var(--soft);
-      border-radius: 5px;
-      overflow: hidden;
-    }
-    summary i {
-      display: block;
-      height: 100%;
-      background: var(--accent);
-    }
-    footer {
-      padding: 12px 0;
-    }
-    .live {
-      color: var(--green);
-    }
-    svg {
-      display: block;
-      width: 100%;
-      height: 28px;
-      margin-top: 8px;
+    .icon-btn[aria-expanded="true"] {
+      background: var(--accent-soft);
+      border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+      color: var(--accent);
     }
     #preferences {
-      margin: 6px 0;
+      padding: 9px 0 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    #preferences[hidden] {
+      display: none;
+    }
+    #pref-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
     }
     #options {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 5px;
-      padding: 8px 0;
+      gap: 5px 10px;
       font-size: 12px;
     }
     #options label {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
+      cursor: pointer;
+      color: var(--fg);
     }
-    input {
+    input[type="checkbox"] {
       accent-color: var(--accent);
+      margin: 0;
+    }
+    nav {
+      display: flex;
+      gap: 16px;
+      border-bottom: 1px solid var(--line);
+      margin: 4px 0 12px;
+    }
+    nav button {
+      font-size: 12px;
+      padding: 7px 0 8px;
+      color: var(--muted);
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      transition:
+        color 0.14s ease,
+        border-color 0.14s ease;
+    }
+    nav button:hover {
+      color: var(--fg);
+    }
+    nav button[aria-pressed="true"] {
+      color: var(--fg);
+      font-weight: 650;
+      border-bottom-color: var(--accent);
+    }
+    section {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    section:first-of-type {
+      padding-top: 0;
+    }
+    section:last-of-type {
+      border-bottom: 0;
+      padding-bottom: 4px;
+    }
+    h2 {
+      margin: 0;
+      font-size: 12.5px;
+      font-weight: 650;
+    }
+    .muted {
+      color: var(--muted);
+    }
+    .small {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .tiny {
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .bar {
+      display: flex;
+      height: 5px;
+      border-radius: 99px;
+      background: var(--soft);
+      overflow: hidden;
+      margin: 7px 0 5px;
+    }
+    .bar > i {
+      display: block;
+      height: 100%;
+    }
+    .bar-ctx > i {
+      background: var(--accent);
+      border-radius: 99px;
+    }
+    .bar-ctx.warn > i {
+      background: var(--gold);
+    }
+    .bar-ctx.danger > i {
+      background: var(--danger);
+    }
+    .bar-cache .seg-read {
+      background: var(--read);
+    }
+    .bar-cache .seg-input {
+      background: var(--accent);
+    }
+    .bar-cache .seg-write {
+      background: var(--gold);
+    }
+    .kpi {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      align-items: stretch;
+    }
+    .kpi > div {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .kpi strong {
+      display: block;
+      margin-top: 2px;
+      font-size: clamp(16px, 4.8vw, 20px);
+      font-weight: 650;
+      letter-spacing: -0.5px;
+      line-height: 1.25;
+      white-space: nowrap;
+    }
+    .kpi sub {
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--muted);
+      vertical-align: baseline;
+    }
+    .kpi-foot {
+      margin-top: auto;
+      padding-top: 5px;
+      min-height: 24px;
+      display: flex;
+      align-items: flex-end;
+    }
+    .spark {
+      display: block;
+      width: 100%;
+      height: 20px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
+      font-size: 12px;
+    }
+    th {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--muted);
+      padding: 2px 0 5px;
+      text-align: right;
+    }
+    td {
+      padding: 3.5px 0;
+      text-align: right;
+    }
+    th:first-child,
+    td:first-child {
+      text-align: left;
+    }
+    td:first-child {
+      color: var(--muted);
+    }
+    tbody tr:hover td {
+      background: color-mix(in srgb, currentColor 3%, transparent);
+    }
+    .val-accent {
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .val-read {
+      color: var(--read);
+      font-weight: 600;
+    }
+    .hit-row {
+      margin-top: 10px;
+      font-size: 12px;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 10px;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .hist {
+      margin-top: 6px;
+    }
+    details.row-item {
+      border-radius: 5px;
+    }
+    details.row-item > summary {
+      list-style: none;
+      display: grid;
+      grid-template-columns: 50px minmax(20px, 1fr) 60px 52px 48px;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 4px;
+      border-radius: 5px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    details.row-item > summary::-webkit-details-marker {
+      display: none;
+    }
+    details.row-item > summary:hover,
+    details.row-item[open] > summary {
+      background: var(--soft);
+    }
+    .chev {
+      width: 11px;
+      height: 11px;
+      transition: transform 0.14s ease;
+    }
+    details[open] .chev {
+      transform: rotate(90deg);
+    }
+    .mini-track {
+      height: 5px;
+      border-radius: 99px;
+      background: var(--soft);
+      overflow: hidden;
+    }
+    .mini-track > i {
+      display: block;
+      height: 100%;
+      border-radius: 99px;
+      background: var(--accent);
+    }
+    .mini-track > i.nonzero {
+      min-width: 3px;
+    }
+    .ctx-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px 8px;
+      font-size: 12px;
+    }
+    .ctx-head > span:last-child {
+      white-space: nowrap;
+    }
+    .num-r {
+      text-align: right;
+      white-space: nowrap;
+    }
+    .row-detail {
+      margin: 2px 0 6px 12px;
+      padding: 6px 8px;
+      border-left: 2px solid var(--line-strong);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px 10px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .empty {
+      padding: 28px 8px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    footer {
+      padding-top: 10px;
+      font-size: 10.5px;
+      color: var(--muted);
     }
   </style>
   <header>
-    <span>Agent Metrics</span
-    ><select aria-label="Status bar language">
-      <option value="icon">↓ Icons</option>
-      <option value="zh">中文</option>
-      <option value="en">English</option>
-    </select>
+    <div class="header-top">
+      <span class="brand">Agent Metrics</span>
+      <div class="controls">
+        <select aria-label="Status bar language">
+          <option value="icon">↓ Icons</option>
+          <option value="zh">中文</option>
+          <option value="en">English</option>
+        </select>
+        <button
+          id="pref-btn"
+          class="icon-btn"
+          type="button"
+          aria-expanded="false"
+          aria-controls="preferences"
+          title="状态栏显示项"
+        >
+          <svg class="icon" viewBox="0 0 24 24">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+            <circle cx="9" cy="6" r="2" fill="var(--surface)" />
+            <circle cx="16" cy="12" r="2" fill="var(--surface)" />
+            <circle cx="11" cy="18" r="2" fill="var(--surface)" />
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div id="state-row" class="header-meta" hidden>
+      <span id="agent-name"></span>
+      <span id="state-badge" class="badge"></span>
+    </div>
   </header>
-  <details id="preferences">
-    <summary><small id="title"></small><small>⌄</small></summary>
+  <div id="preferences" hidden>
+    <div id="pref-title"></div>
     <div id="options"></div>
-  </details>
-  <main>…</main>
+  </div>
+  <main><div class="empty">…</div></main>
   <script>
     const main = document.querySelector("main"),
-      select = document.querySelector("select");
+      select = document.querySelector("select"),
+      prefBtn = document.querySelector("#pref-btn"),
+      prefPanel = document.querySelector("#preferences"),
+      stateRow = document.querySelector("#state-row"),
+      agentName = document.querySelector("#agent-name"),
+      stateBadge = document.querySelector("#state-badge");
     let model,
       scope = 0,
       signature = "";
     const number = (n) => (n == null ? "—" : Number(n).toLocaleString("en-US"));
+    const compact = (v) => {
+      if (v == null) return "—";
+      for (const [unit, n] of [
+        ["G", 1e9],
+        ["M", 1e6],
+        ["k", 1e3],
+      ])
+        if (v >= n * 0.9995) return Number((v / n).toPrecision(3)) + unit;
+      return String(v);
+    };
     const time = (ms) =>
       ms == null
         ? "—"
         : ms < 60000
-          ? (ms / 1000).toFixed(2) + "s"
+          ? (ms / 1000).toFixed(ms < 10000 ? 2 : 1) + "s"
           : Math.floor(ms / 60000) +
             "m" +
             String(Math.floor(ms / 1000) % 60).padStart(2, "0") +
             "s";
     const rate = (v) => (v == null ? "—" : v.toFixed(1));
+    const chev = `<svg class="icon chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>`;
     function spark(rows, key) {
       const a = rows
         .map((r) => r[key])
@@ -242,11 +549,57 @@
         .reverse();
       if (a.length < 2) return "";
       const max = Math.max(...a, 1);
+      const pts = a.map((v, i) => [(100 * i) / (a.length - 1), 18 - (15 * v) / max]);
+      const last = pts[pts.length - 1];
       return (
-        '<svg viewBox="0 0 100 28" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="' +
-        a.map((v, i) => (100 * i) / (a.length - 1) + "," + (26 - (24 * v) / max)).join(" ") +
-        '"/></svg>'
+        `<svg class="spark" viewBox="0 0 100 20" preserveAspectRatio="none">` +
+        `<polyline fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" points="${pts.map((p) => p[0] + "," + p[1]).join(" ")}"/>` +
+        `<circle cx="${last[0]}" cy="${last[1]}" r="2.2" fill="var(--accent)" vector-effect="non-scaling-stroke"/>` +
+        `</svg>`
       );
+    }
+    function renderContext(ctx, t) {
+      const hasUsed = ctx?.used != null;
+      const hasWin = ctx?.window != null && ctx.window > 0;
+      const pct =
+        ctx?.percentage != null
+          ? ctx.percentage
+          : hasUsed && hasWin
+            ? (ctx.used / ctx.window) * 100
+            : null;
+      const kindBadge =
+        ctx?.kind === "report"
+          ? `<span class="badge">${t("报告值", "Report")}</span>`
+          : ctx?.kind === "estimate"
+            ? `<span class="badge">${t("估算值", "Est.")}</span>`
+            : "";
+      const barCls =
+        pct == null
+          ? "bar bar-ctx"
+          : pct >= 90
+            ? "bar bar-ctx danger"
+            : pct >= 75
+              ? "bar bar-ctx warn"
+              : "bar bar-ctx";
+      const title =
+        hasUsed || hasWin
+          ? `${hasUsed ? number(ctx.used) : "—"} / ${hasWin ? number(ctx.window) : "—"}`
+          : "";
+      const right =
+        hasUsed || hasWin
+          ? `<b>${compact(ctx?.used)}</b> <span class="muted">/ ${compact(ctx?.window)}${pct == null ? "" : " · " + pct.toFixed(1) + "%"}</span>`
+          : `<span class="muted">—</span>`;
+      const bar =
+        pct == null
+          ? ""
+          : `<div class="${barCls}"><i style="width:${Math.min(100, Math.max(0, pct))}%"></i></div>`;
+      return `<section title="${title}">
+        <div class="ctx-head">
+          <span class="flex-c"><b>${t("上下文窗口", "Context window")}</b>${kindBadge}</span>
+          <span>${right}</span>
+        </div>
+        ${bar || `<div class="tiny" style="margin-top:4px">${t("当前会话暂无上下文窗口数据", "No context window data reported")}</div>`}
+      </section>`;
     }
     function render(m) {
       model = m;
@@ -254,11 +607,12 @@
       select.value = lang;
       const t = (zh, en) => (lang === "en" ? en : zh);
       document.documentElement.lang = lang === "en" ? "en" : "zh";
+      prefBtn.title = t("状态栏显示项", "Status bar items");
       const options = document.querySelector("#options");
       const config = JSON.stringify([lang, m.hidden]);
       if (options.dataset.config !== config) {
         options.dataset.config = config;
-        document.querySelector("#title").textContent = t("状态栏显示项", "Status bar items");
+        document.querySelector("#pref-title").textContent = t("状态栏显示项", "Status bar items");
         const names = t(
           ["输入", "输出", "推理", "缓存读写", "命中率与次数", "首字与速度", "工作时长"],
           ["Input", "Output", "Reasoning", "Cache R/W", "Hit & count", "TTFT & TPS", "Active time"],
@@ -274,15 +628,29 @@
       }
       if (!s) {
         signature = "";
-        main.textContent =
+        stateRow.hidden = true;
+        main.innerHTML = `<div class="empty">${
           issue === "source"
             ? t(
                 "无法读取本地数据，请检查版本和路径。",
                 "Local source unavailable. Check version and paths.",
               )
-            : t("选择一个已开始对话的本地聊天标签页。", "Select a local chat with activity.");
+            : t("选择一个已开始对话的本地聊天标签页。", "Select a local chat with activity.")
+        }</div>`;
         return;
       }
+      const agent =
+        { codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity" }[s.agent] || s.agent;
+      const stateText =
+        s.state === "running"
+          ? t("运行中", "Running")
+          : s.state === "completed"
+            ? t("已完成", "Completed")
+            : t("已停止", "Stopped");
+      stateRow.hidden = false;
+      agentName.textContent = agent;
+      stateBadge.className = s.state === "running" ? "badge badge-live" : "badge";
+      stateBadge.innerHTML = `<i class="${s.state === "running" ? "dot dot-live" : "dot"}"></i>${stateText}`;
       const sig = JSON.stringify([
         s.agent,
         s.start,
@@ -291,14 +659,20 @@
         s.current,
         s.history[0],
         s.ttft,
+        s.context,
         scope,
         lang,
       ]);
       if (sig === signature) {
-        document.querySelector("#clock").textContent = time(
-          scope === 2 ? s.work : scope === 1 ? s.history[0]?.duration : s.time,
-        );
-        document.querySelector("#work").textContent = time(s.work);
+        const clock = document.querySelector("#clock");
+        const work = document.querySelector("#work");
+        if (clock)
+          clock.textContent = time(
+            scope === 2 ? s.work : scope === 1 ? s.history[0]?.duration : s.time,
+          );
+        if (work)
+          work.textContent =
+            scope === 2 ? t("本轮 ", "Turn ") + time(s.time) : t("累计 ", "Total ") + time(s.work);
         return;
       }
       signature = sig;
@@ -317,50 +691,136 @@
       const bySpeed = rows.some((r) => Number.isFinite(r.speed));
       const barValue = (r) => (bySpeed ? r.speed : r.output);
       const max = Math.max(1, ...rows.map((r) => barValue(r) || 0));
-      const all = u.input + u.read + u.write;
-      const hit = all > 0 ? (u.read / all) * 100 : null;
+      const hasHitBase = u.input != null && u.read != null;
+      const withWrite = u.write != null;
+      const denom = hasHitBase ? u.input + u.read + (withWrite ? u.write : 0) : 0;
+      const hit = hasHitBase && denom > 0 ? (u.read / denom) * 100 : null;
       const labels = t(
         ["未缓存输入", "输出", "推理", "缓存读取", "缓存写入"],
         ["Uncached input", "Output", "Reasoning", "Cache read", "Cache write"],
       );
       const keys = ["input", "output", "reason", "read", "write"];
-      const metrics = (v) => keys.map((k, i) => labels[i] + " " + number(v[k])).join(" · ");
       const tabs = t(["本轮", "最近响应", "会话累计"], ["Turn", "Latest", "Session"]);
-      const state =
-        s.state === "running"
-          ? t("运行中", "Running")
-          : s.state === "completed"
-            ? t("已完成", "Completed")
-            : t("已停止", "Stopped");
-      const agent = { codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity" }[s.agent];
+      const colVal = (v, k, active) =>
+        v?.[k] == null
+          ? `<td class="muted">—</td>`
+          : `<td class="${!active ? "" : k === "read" ? "val-read" : k === "input" || k === "output" ? "val-accent" : ""}">${number(v[k])}</td>`;
+      const rowHit = (r) => {
+        if (r.input == null || r.read == null) return `<span class="muted num-r">—</span>`;
+        const totalIn = r.input + r.read + (r.write ?? 0);
+        if (totalIn <= 0) return `<span class="muted num-r">—</span>`;
+        if (r.read === 0 && r.input > 0)
+          return `<span class="num-r"><span class="badge badge-warn">${t("未命中", "Miss")}</span></span>`;
+        return `<span class="muted num-r">${Math.round((r.read / totalIn) * 100)}%</span>`;
+      };
+      const rowDetail = (r) => {
+        const totalIn = r.input != null && r.read != null ? r.input + r.read + (r.write ?? 0) : 0;
+        const pct = totalIn > 0 ? ((r.read / totalIn) * 100).toFixed(1) + "%" : "—";
+        const hitLabel =
+          r.write == null && totalIn > 0 ? t("命中(无写)", "Hit (no wr)") : t("命中率", "Hit");
+        const items = [
+          [labels[0], number(r.input)],
+          [labels[3], number(r.read)],
+          [labels[1], number(r.output)],
+          [labels[4], number(r.write)],
+          ["TTFT", time(r.ttft)],
+          [t("耗时", "Elapsed"), time(r.duration)],
+          [hitLabel, pct],
+        ];
+        if (r.reason != null) items.push([labels[2], number(r.reason)]);
+        return items.map(([k, v]) => `<span>${k} ${v}</span>`).join("");
+      };
+      const cacheTrack =
+        hit == null
+          ? `<div class="tiny" style="margin-top:4px">${t("输入明细不完整或分母为零", "Missing counters or no input")}</div>`
+          : `<div class="bar bar-cache">
+              <i class="seg-read" style="width:${(100 * u.read) / denom}%"></i>
+              <i class="seg-input" style="width:${(100 * u.input) / denom}%"></i>
+              ${withWrite ? `<i class="seg-write" style="width:${(100 * u.write) / denom}%"></i>` : ""}
+            </div>
+            <div class="flex-b tiny">
+              <div class="legend">
+                <span class="flex-c"><i class="dot dot-read"></i>${t("读取", "Read")} ${number(u.read)}</span>
+                <span class="flex-c"><i class="dot dot-accent"></i>${t("输入", "Input")} ${number(u.input)}</span>
+                ${withWrite ? `<span class="flex-c"><i class="dot dot-gold"></i>${t("写入", "Write")} ${number(u.write)}</span>` : ""}
+              </div>
+              <span>${withWrite ? t("读 ÷ (入+读+写)", "R / (I+R+W)") : t("读 ÷ (入+读)", "R / (I+R)")}</span>
+            </div>`;
       main.innerHTML = `
- <div class="row"><small>${agent}</small><small class="live">● ${state}</small></div>
- <nav>${tabs.map((v, i) => `<button data-index="${i}" aria-pressed="${scope === i}">${v}</button>`).join("")}</nav>
- <section class="kpi">
- <div><small>${t("最近速度", "Latest TPS")}</small><strong>${rate(rows[0]?.speed)} <sub>t/s</sub></strong>${spark(rows, "speed")}</div>
- <div><small>${scope === 2 ? t("最近 TTFT", "Last TTFT") : "TTFT"}</small><strong>${time(scope ? s.history[0]?.ttft : s.ttft)}</strong>${spark(rows, "ttft")}</div>
- <div><small>${t("耗时", "Elapsed")}</small><strong id="clock">${time(scope === 2 ? s.work : scope === 1 ? latest?.duration : s.time)}</strong></div>
- </section>
- <section><h2 class="row">Tokens <small>× ${scope === 2 ? s.totalCount : scope === 1 ? rows.length : s.count} ${t("已记录响应", "observed responses")}</small></h2>
- <table><thead><tr><th>${t("类型", "Metric")}</th><th>${tabs[scope === 1 ? 1 : 0]}</th><th>${tabs[2]}</th></tr></thead>
- <tbody>${keys.map((k, i) => `<tr><td>${labels[i]}</td><td class="accent">${number((scope === 1 ? latest : s.current)?.[k])}</td><td>${number(s.total[k])}</td></tr>`).join("")}</tbody></table>
- <small>${t("推理可能已计入输出，请勿直接相加。", "Reasoning may be included in output.")}</small></section>
- <section><div class="row"><b>${t("缓存命中率", "Cache hit")}</b><b class="live">${hit == null ? "—" : hit.toFixed(2) + "%"}</b></div>
- ${
-   hit == null
-     ? `<small>${t("输入明细不完整或分母为零", "Missing counters or no input")}</small>`
-     : `<div class="track">${["read", "input", "write"].map((k) => `<i style="width:${(100 * u[k]) / all}%"></i>`).join("")}</div>
- <div class="legend">${[3, 0, 4].map((i, j) => `<span style="color:var(--${["green", "accent", "gold"][j]})">● ${labels[i]} ${number(u[keys[i]])}</span>`).join("")}</div>`
- }
- <small>${t("读取 ÷（未缓存输入 + 读取 + 写入）", "Read / (uncached + read + write)")}</small></section>
- <section><div class="row">${t("会话累计工作时长", "Session active time")}<b id="work">${time(s.work)}</b></div></section>
- <section><h2>${t("最近响应", "Recent responses")} <small>${bySpeed ? "TPS" : t("输出 Token", "Output tokens")} · ${rows.length} / 24</small></h2>
- ${rows.map((r) => `<details data-at="${Number(r.at)}" ${opened.has(String(r.at)) ? "open" : ""}><summary><small>› ${new Date(r.at).toTimeString().slice(0, 8)}</small><span><i style="width:${(100 * (barValue(r) || 0)) / max}%"></i></span>${bySpeed ? rate(r.speed) + " t/s" : "↑ " + number(r.output)} <small>${r.duration == null ? "↓ " + number(r.input) : time(r.duration)}</small></summary><small>TTFT ${time(r.ttft)} · ${metrics(r)}</small></details>`).join("")}</section>
- <footer>${t("本地只读 · — 表示无数据", "Local, read-only · — unavailable")}</footer>`;
+        <nav>${tabs.map((v, i) => `<button type="button" data-index="${i}" aria-pressed="${scope === i}">${v}</button>`).join("")}</nav>
+        ${renderContext(s.context, t)}
+        <section>
+          <div class="kpi">
+            <div>
+              <span class="small">${t("最近速度", "Latest TPS")}</span>
+              <strong>${rate(rows[0]?.speed)} <sub>t/s</sub></strong>
+              <div class="kpi-foot">${spark(rows, "speed")}</div>
+            </div>
+            <div>
+              <span class="small">${scope === 2 ? t("最近 TTFT", "Last TTFT") : "TTFT"}</span>
+              <strong>${time(scope ? latest?.ttft : s.ttft)}</strong>
+              <div class="kpi-foot">${spark(rows, "ttft")}</div>
+            </div>
+            <div>
+              <span class="small">${t("耗时", "Elapsed")}</span>
+              <strong id="clock">${time(scope === 2 ? s.work : scope === 1 ? latest?.duration : s.time)}</strong>
+              <div class="kpi-foot tiny" id="work">${scope === 2 ? t("本轮 ", "Turn ") + time(s.time) : t("累计 ", "Total ") + time(s.work)}</div>
+            </div>
+          </div>
+        </section>
+        <section>
+          <div class="flex-b">
+            <h2>${t("用量与缓存", "Tokens & cache")}</h2>
+            <span class="small">× ${scope === 2 ? s.totalCount : scope === 1 ? rows.length : s.count} ${t("已记录响应", "observed responses")}</span>
+          </div>
+          <table>
+            <thead><tr><th>${t("类型", "Metric")}</th><th>${tabs[scope === 1 ? 1 : 0]}</th><th>${tabs[2]}</th></tr></thead>
+            <tbody>${keys.map((k, i) => `<tr><td>${labels[i]}</td>${colVal(scope === 1 ? latest : s.current, k, scope !== 2)}${colVal(s.total, k, scope === 2)}</tr>`).join("")}</tbody>
+          </table>
+          <div class="tiny" style="margin-top:3px">${t("推理可能已计入输出，请勿直接相加。", "Reasoning may be included in output.")}</div>
+          <div class="hit-row flex-b">
+            <span class="flex-c"><b>${t("缓存命中率", "Cache hit")}</b>${hit != null && !withWrite ? `<span class="badge">${t("不含写入项", "Excl. writes")}</span>` : ""}</span>
+            <b class="${hit == null ? "muted" : "val-read"}">${hit == null ? "—" : hit.toFixed(2) + "%"}</b>
+          </div>
+          ${cacheTrack}
+        </section>
+        <section>
+          <div class="flex-b">
+            <h2>${t("最近响应", "Recent responses")}</h2>
+            <span class="tiny">${bySpeed ? "TPS" : t("输出 ↑ · 未缓存 ↓ · 命中%", "Out ↑ · In ↓ · Hit%")} · ${rows.length} / 24</span>
+          </div>
+          <div class="hist">
+            ${rows
+              .map(
+                (
+                  r,
+                ) => `<details class="row-item" data-at="${Number(r.at)}" ${opened.has(String(r.at)) ? "open" : ""}>
+                  <summary title="${new Date(r.at).toTimeString().slice(0, 8)}">
+                    <span class="flex-c muted">${chev}${new Date(r.at).toTimeString().slice(3, 8)}</span>
+                    <span class="mini-track"><i class="${(barValue(r) || 0) > 0 ? "nonzero" : ""}" style="width:${(100 * (barValue(r) || 0)) / max}%"></i></span>
+                    <span class="num-r">${bySpeed ? rate(r.speed) + " t/s" : "↑ " + number(r.output)}</span>
+                    <span class="muted num-r">${r.duration == null ? "↓ " + compact(r.input) : time(r.duration)}</span>
+                    ${rowHit(r)}
+                  </summary>
+                  <div class="row-detail">${rowDetail(r)}</div>
+                </details>`,
+              )
+              .join("")}
+          </div>
+        </section>
+        <footer class="flex-b">
+          <span>${t("本地只读 · — 表示无数据", "Local, read-only · — unavailable")}</span>
+        </footer>`;
     }
+    prefBtn.onclick = () => {
+      const open = prefPanel.hidden;
+      prefPanel.hidden = !open;
+      prefBtn.setAttribute("aria-expanded", String(open));
+    };
     main.onclick = (e) => {
-      if (e.target.dataset.index != null) {
-        scope = Number(e.target.dataset.index);
+      const btn = e.target.closest("button[data-index]");
+      if (btn) {
+        scope = Number(btn.dataset.index);
         render(model);
       }
     };
@@ -370,6 +830,6 @@
     orca.plugin
       .request("get")
       .then(render)
-      .catch(() => (main.textContent = "Worker unavailable"));
+      .catch(() => (main.innerHTML = `<div class="empty">Worker unavailable</div>`));
   </script>
 </html>

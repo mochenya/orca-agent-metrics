@@ -6,6 +6,12 @@ export type Usage = {
   write?: number;
   reason?: number;
 };
+export type ContextUsage = {
+  used?: number;
+  window?: number;
+  percentage?: number;
+  kind: "report" | "estimate";
+};
 export type ResponseRow = Usage & { at: number; ttft?: number; duration?: number; speed?: number };
 export type Turn = { startedAt: number; completedAt?: number; state: string };
 export type Language = "icon" | "zh" | "en";
@@ -19,10 +25,16 @@ export function sum(rows: ResponseRow[]): Usage {
       total[key] = rows.reduce((s, row) => s + row[key]!, 0);
   return total;
 }
+// When a provider omits cache_write_tokens (e.g. Antigravity), fall back to read / (input + read)
+// while keeping write itself undefined and flagging the reduced formula for callers.
+export function hitStats(u: Usage): { value: number; includesWrite: boolean } | undefined {
+  if (u.input == null || u.read == null) return;
+  const includesWrite = u.write != null;
+  const all = u.input + u.read + (includesWrite ? u.write! : 0);
+  if (all > 0) return { value: (u.read / all) * 100, includesWrite };
+}
 export function hit(u: Usage) {
-  if (u.input == null || u.read == null || u.write == null) return;
-  const all = u.input + u.read + u.write;
-  if (all > 0) return (u.read / all) * 100;
+  return hitStats(u)?.value;
 }
 export function elapsed(turns: Turn[], now: number) {
   let end = 0,
@@ -40,12 +52,15 @@ export function snapshot(
   rows: ResponseRow[],
   now: number,
   first?: number,
+  context?: ContextUsage,
 ) {
   const turn = turns.at(-1)!;
   // Preserve a stopped turn's delta until the next prompt, including after a reload.
   const recent = rows.filter((r) => r.at >= turn.startedAt);
   const current = sum(recent);
   const total = sum(rows);
+  const turnHit = hitStats(current);
+  const sessionHit = hitStats(total);
   return {
     agent,
     state: turn.state,
@@ -53,8 +68,11 @@ export function snapshot(
     now,
     total,
     current,
-    hit: hit(current),
-    totalHit: hit(total),
+    hit: turnHit?.value,
+    hitIncludesWrite: turnHit?.includesWrite,
+    totalHit: sessionHit?.value,
+    totalHitIncludesWrite: sessionHit?.includesWrite,
+    context,
     count: recent.length,
     totalCount: rows.length,
     time: elapsed([turn], now),
@@ -118,9 +136,13 @@ export function items(s: Snapshot, lang: Language) {
     ],
     hit: [
       label("Hit ", "命中 ", "Hit ") + rate + " ×" + s.count,
-      zh
-        ? "本轮缓存命中率 = 读取 ÷ (未缓存输入 + 读取 + 写入) · × 已记录响应数"
-        : "Turn cache hit = read / (uncached + read + write) · × observed responses",
+      s.hitIncludesWrite === false
+        ? zh
+          ? "本轮缓存命中率 = 读取 ÷ (未缓存输入 + 读取)（不含写入项） · × 已记录响应数"
+          : "Turn cache hit = read / (uncached + read) (excludes writes) · × observed responses"
+        : zh
+          ? "本轮缓存命中率 = 读取 ÷ (未缓存输入 + 读取 + 写入) · × 已记录响应数"
+          : "Turn cache hit = read / (uncached + read + write) · × observed responses",
     ],
     speed: [
       label("TTFT ", "首字 ", "TTFT ") +

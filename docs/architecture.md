@@ -20,7 +20,7 @@ tests/
 
 1. 从 `$XDG_CONFIG_HOME/orca`（默认 `~/.config/orca`）读取 `orca-profile-index.json` 的 activeProfileId。
 2. 打开 `profiles/<id>/profile-state.db`。在 `profile_state_document_parts` 的 workspaceSession 域中依次读取 activeWorktreeId、activeGroupIdByWorktree 和 tabGroups，获取活动组的 activeTabId。后台任务可能最后写入数据，因此不按文件修改时间选会话。
-3. 在 `agent-session-domain.db` 用 agent_session_tabs 关联 agent_session_records，取 providerHandleChain 最后一项的 threadId 或 nativeId。按开始时间读取 journal_items 中可见的 turn。
+3. 在 `agent-session-domain.db` 用 agent_session_tabs 关联 agent_session_records，取 providerHandleChain 最后一项的 threadId 或 nativeId。按开始时间读取 journal_items 中可见的 turn，并倒序提取最新有效的 `contextUsage`（区分 `report` 与 `estimate`）供面板展示上下文窗口占用。
 4. 切换原生标识后丢弃前一个采集器的内存状态。首次读取该记录历史，此后使用增量游标。没有可用聊天时清空展示，保留面板入口。
 
 这是持久化焦点快照。切换后需要等 Orca 保存并且下一次采样完成。多窗口、远程主机、旧版 profile 和供应商切换前的用量没有完整覆盖。时间统计基于 Orca 可见轮次，用量基于最新关联的客户端记录，两者历史范围可能不同。
