@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/mochenya/orca-agent-metrics/releases/latest"><img src="https://img.shields.io/badge/version-v0.3.1-0f8a78?style=flat-square" alt="Version v0.3.1" /></a>
+  <a href="https://github.com/mochenya/orca-agent-metrics/releases/latest"><img src="https://img.shields.io/badge/version-v0.4.0-0f8a78?style=flat-square" alt="Version v0.4.0" /></a>
   <img src="https://img.shields.io/badge/Orca-1.4.315%2B-5657A5?style=flat-square" alt="Orca 1.4.315+" />
   <img src="https://img.shields.io/badge/Linux-181F33?style=flat-square&amp;logo=linux&amp;logoColor=white" alt="Linux" />
   <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&amp;logo=typescript&amp;logoColor=white" alt="TypeScript" />
@@ -66,7 +66,7 @@ orca-ide plugin install mochenya/orca-agent-metrics
 
 ```sh
 # 安装指定版本
-orca-ide plugin install mochenya/orca-agent-metrics@v0.3.1
+orca-ide plugin install mochenya/orca-agent-metrics@v0.4.0
 
 # 打开右侧面板
 orca-ide plugin open mochenya.agent-metrics --panel metrics
