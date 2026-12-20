@@ -22,7 +22,7 @@ tests/
 
 1. 从 `$XDG_CONFIG_HOME/orca`（默认 `~/.config/orca`）读取 `orca-profile-index.json` 的 activeProfileId。
 2. 打开 `profiles/<id>/profile-state.db`。在 `profile_state_document_parts` 的 workspaceSession 域中依次读取 activeWorktreeId、activeGroupIdByWorktree 和 tabGroups，获取活动组的 activeTabId。后台任务可能最后写入数据，因此不按文件修改时间选会话。
-3. 在 `agent-session-domain.db` 用 agent_session_tabs 关联 agent_session_records，取 providerHandleChain 最后一项的 threadId 或 nativeId。按开始时间读取 journal_items 中可见的 turn，并倒序提取最新有效的 `contextUsage`（区分 `report` 与 `estimate`）供面板展示上下文窗口占用。
+3. 在 `agent-session-domain.db` 用 agent_session_tabs 关联 agent_session_records，取 providerHandleChain 最后一项的 threadId 或 nativeId。按开始时间读取 journal_items 中可见的 turn，倒序提取最新有效的 `contextUsage`（区分 `report` 与 `estimate`），并读取可见轮次关联的 `kind='tool-call'` 轻量元数据（`callId`、`name`、`state`、`mcpIdentity`，不读取 `input`/`output`）按 `callId` 去重。OpenCode 存在 `execute` 调用时，在 `src/adapters.ts` 中增量读取 `opencode.db` 的 `session_part`（`state.metadata.toolCalls`）展开子调用；无该表或为空时退回记为单次 `execute`。
 4. 切换原生标识后丢弃前一个采集器的内存状态。首次读取该记录历史，此后使用增量游标。没有可用聊天时清空展示，保留面板入口。
 
 这是持久化焦点快照。切换后需要等 Orca 保存并且下一次采样完成。多窗口、远程主机、旧版 profile 和供应商切换前的用量没有完整覆盖。时间统计基于 Orca 可见轮次，用量基于最新关联的客户端记录，两者历史范围可能不同。
@@ -43,7 +43,7 @@ tests/
 
 ## Worker 与面板
 
-`get` 返回 `{data, issue, lang, hidden}`，data 为 Snapshot 或 null；`refreshPrices` 触发后台价格表条件刷新并立即返回当前视图。打开面板先订阅 `changed` 再请求当前值。Worker 只推送发生变化的视图，历史最多 24 条，聚合使用全部已采集记录。面板只接收数值汇总、费用口径状态和命中的 `models.dev` 公开条目键（`provider/modelId`），不会下发本地自定义渠道名、原始模型别名或完整价格表。状态栏按项比较后调用 statusBar.update。`language` 和 `visibility` 写入 storage:own。点击绑定的 show 命令时，用 execFile 运行 plugin list 和 plugin open，避免拼接 shell 字符串。若插件同名冲突或找不到 CLI，可手动从右侧栏打开。
+`get` 返回 `{data, issue, lang, hidden, toolsInHit}`，data 为 Snapshot 或 null；`refreshPrices` 触发后台价格表条件刷新并立即返回当前视图。打开面板先订阅 `changed` 再请求当前值。Worker 只推送发生变化的视图，历史最多 24 条，聚合使用全部已采集记录。面板只接收数值汇总、费用口径状态、命中的 `models.dev` 公开条目键（`provider/modelId`）以及工具/MCP 调用计数与本地 server/工具名排行（不包含工具入参/输出、本地自定义渠道名、原始模型别名或完整价格表）。状态栏按项比较后调用 statusBar.update（受 Orca 单插件最多 8 个状态栏项限制，工具与 MCP 计数通过默认关闭的 `toolsInHit` 开关按需附加在 `hit` 项后）。`language`、`visibility` 和 `toolsInHit` 写入 storage:own。点击绑定的 show 命令时，用 execFile 运行 plugin list 和 plugin open，避免拼接 shell 字符串。若插件同名冲突或找不到 CLI，可手动从右侧栏打开。
 
 ## 价格表缓存与同步
 

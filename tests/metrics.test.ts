@@ -5,7 +5,15 @@ import { appendFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activeTab, parseContextUsage } from "../src/focus.ts";
-import { Codex, Tail, openCodeRow, agyRow } from "../src/adapters.ts";
+import {
+  Codex,
+  Tail,
+  openCodeRow,
+  agyRow,
+  buildToolStats,
+  classifyToolCall,
+  expandOpenCodeExecute,
+} from "../src/adapters.ts";
 import { hit, hitStats, compact, duration, elapsed, items, snapshot, sum } from "../src/metrics.ts";
 
 test("active group wins over background tabs, including a switch to an editor", () => {
@@ -203,4 +211,131 @@ test("turn resets only the increment and work excludes idle gaps or overlap", ()
   assert.match(items(s, "zh").hit[1], /缓存命中率/);
   assert.equal(compact(72704), "72.7k");
   assert.equal(duration(125000), "2m05s");
+});
+test("Codex mcpIdentity and Antigravity mcp_ prefix classify MCP calls accurately", () => {
+  const codexMcp = classifyToolCall(
+    "codex",
+    {
+      id: "c1",
+      name: "context7/query-docs",
+      state: "completed",
+      turnItemId: "t2",
+      mcpIdentity: { server: "context7", tool: "query-docs" },
+    },
+    true,
+  );
+  assert.deepEqual(codexMcp, {
+    name: "context7/query-docs",
+    state: "completed",
+    inCurrentTurn: true,
+    isMcp: true,
+    server: "context7",
+    tool: "query-docs",
+  });
+  const agyMcp = classifyToolCall(
+    "antigravity",
+    { id: "a1", name: "mcp_chrome-devtools_take_screenshot", state: "failed", turnItemId: "t1" },
+    false,
+  );
+  assert.deepEqual(agyMcp, {
+    name: "mcp_chrome-devtools_take_screenshot",
+    state: "failed",
+    inCurrentTurn: false,
+    isMcp: true,
+    server: "chrome-devtools",
+    tool: "take_screenshot",
+  });
+  const stats = buildToolStats(
+    "codex",
+    [
+      { id: "c1", name: "shell", state: "completed", turnItemId: "t1" },
+      {
+        id: "c2",
+        name: "context7/query-docs",
+        state: "completed",
+        turnItemId: "t2",
+        mcpIdentity: { server: "context7", tool: "query-docs" },
+      },
+      {
+        id: "c3",
+        name: "context7/resolve-library-id",
+        state: "failed",
+        turnItemId: "t2",
+        mcpIdentity: { server: "context7", tool: "resolve-library-id" },
+      },
+    ],
+    "t2",
+  );
+  assert.equal(stats.session.mcpHeuristic, undefined);
+  assert.equal(stats.session.total, 3);
+  assert.equal(stats.session.mcp, 2);
+  assert.equal(stats.session.builtin, 1);
+  assert.equal(stats.session.failed, 1);
+  assert.equal(stats.session.mcpFailed, 1);
+  assert.equal(stats.turn.total, 2);
+  assert.equal(stats.turn.mcp, 2);
+  assert.equal(stats.session.servers[0].server, "context7");
+  assert.equal(stats.session.servers[0].count, 2);
+  assert.equal(stats.session.servers[0].failed, 1);
+});
+test("OpenCode execute expansion replaces wrapper, excludes opencode.* and falls back when empty", () => {
+  const expanded = expandOpenCodeExecute([
+    { tool: "context7.query-docs", status: "completed" },
+    { tool: "context7.resolve-library-id", status: "error" },
+    { tool: "opencode.models", status: "completed" },
+    { tool: "shell", status: "completed" },
+  ]);
+  assert.equal(expanded?.length, 4);
+  assert.equal(expandOpenCodeExecute([]), null);
+  assert.equal(expandOpenCodeExecute(null), null);
+
+  const execMap = new Map([["e1", expanded!]]);
+  const stats = buildToolStats(
+    "opencode",
+    [
+      { id: "r1", name: "read", state: "completed", turnItemId: "t1" },
+      { id: "e1", name: "execute", state: "completed", turnItemId: "t2" },
+      { id: "e2", name: "execute", state: "failed", turnItemId: "t2" },
+    ],
+    "t2",
+    execMap,
+  );
+  assert.equal(stats.session.mcpHeuristic, true);
+  // r1 (1) + e1 expanded (4, wrapper excluded) + e2 fallback (1) = 6
+  assert.equal(stats.session.total, 6);
+  assert.equal(stats.session.executeWrapped, 1);
+  assert.equal(stats.session.mcp, 2);
+  assert.equal(stats.session.builtin, 4);
+  assert.equal(stats.session.failed, 2);
+  assert.equal(stats.session.mcpFailed, 1);
+  assert.equal(stats.turn.total, 5);
+  assert.equal(stats.turn.executeWrapped, 1);
+  assert.equal(stats.turn.mcp, 2);
+
+  const s = snapshot(
+    "opencode",
+    [{ state: "completed", startedAt: 1000, completedAt: 2000 }],
+    [],
+    2000,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    stats,
+  );
+  assert.equal(items(s, "icon").tools[0], "⚙6(+5)·M2");
+  assert.equal(items(s, "zh").tools[0], "工具 6(+5) MCP 2");
+  assert.equal(items(s, "en").tools[0], "Tools 6(+5) MCP 2");
+  assert.match(items(s, "zh").tools[1], /1 次 execute 展开/);
+  assert.equal(items(s, "icon").hit[0], "Hit — ×0");
+  assert.equal(items(s, "icon", { toolsInHit: true }).hit[0], "Hit — ×0 · ⚙6(+5)·M2");
+  assert.match(items(s, "zh", { toolsInHit: true }).hit[1], /工具调用/);
+
+  const noTools = snapshot(
+    "opencode",
+    [{ state: "completed", startedAt: 1000, completedAt: 2000 }],
+    [],
+    2000,
+  );
+  assert.equal(items(noTools, "icon").tools[0], "⚙—");
 });

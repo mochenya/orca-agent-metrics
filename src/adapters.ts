@@ -1,9 +1,123 @@
 import { closeSync, openSync, readSync, readdirSync, statSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { query, root, type Focus } from "./focus.ts";
-import { snapshot, type ResponseRow } from "./metrics.ts";
+import { query, root, type Focus, type RawToolCall } from "./focus.ts";
+import {
+  snapshot,
+  summarizeTools,
+  type ResponseRow,
+  type ToolCallRecord,
+  type ToolState,
+  type ToolStats,
+} from "./metrics.ts";
 import type { PriceCatalog, PriceMeta } from "./pricing.ts";
+
+export function normalizeToolState(raw?: string): ToolState {
+  if (raw === "completed") return "completed";
+  if (raw === "failed" || raw === "error") return "failed";
+  if (raw === "running" || raw === "pending" || raw === "in_progress") return "running";
+  return "unknown";
+}
+
+export function classifyToolCall(
+  agent: string,
+  raw: RawToolCall,
+  inCurrentTurn: boolean,
+): ToolCallRecord {
+  const state = normalizeToolState(raw.state);
+  if (raw.mcpIdentity?.server && raw.mcpIdentity.tool) {
+    return {
+      name: raw.name,
+      state,
+      inCurrentTurn,
+      isMcp: true,
+      server: raw.mcpIdentity.server,
+      tool: raw.mcpIdentity.tool,
+    };
+  }
+  if (agent === "antigravity") {
+    const match = /^mcp_([^_]+)_(.+)$/.exec(raw.name);
+    if (match) {
+      return {
+        name: raw.name,
+        state,
+        inCurrentTurn,
+        isMcp: true,
+        server: match[1],
+        tool: match[2],
+      };
+    }
+  }
+  return { name: raw.name, state, inCurrentTurn, isMcp: false };
+}
+
+export type ExpandedSubCall = {
+  name: string;
+  state: ToolState;
+  isMcp: boolean;
+  server?: string;
+  tool?: string;
+};
+
+export function expandOpenCodeExecute(toolCalls: unknown): ExpandedSubCall[] | null {
+  if (!Array.isArray(toolCalls) || !toolCalls.length) return null;
+  const out: ExpandedSubCall[] = [];
+  for (const item of toolCalls) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const rawName = typeof obj.tool === "string" && obj.tool ? obj.tool : "unknown";
+    const state = normalizeToolState(typeof obj.status === "string" ? obj.status : undefined);
+    const dot = rawName.indexOf(".");
+    if (dot > 0 && dot < rawName.length - 1) {
+      const server = rawName.slice(0, dot);
+      const tool = rawName.slice(dot + 1);
+      // opencode.* is OpenCode's own built-in namespace, not an external MCP server.
+      if (server !== "opencode") {
+        out.push({ name: rawName, state, isMcp: true, server, tool });
+        continue;
+      }
+    }
+    out.push({ name: rawName, state, isMcp: false });
+  }
+  return out.length ? out : null;
+}
+
+export function buildToolStats(
+  agent: string,
+  rawTools: RawToolCall[],
+  currentTurnItemId: string,
+  executeCalls?: Map<string, ExpandedSubCall[]>,
+): ToolStats {
+  const allRecords: ToolCallRecord[] = [];
+  const turnRecords: ToolCallRecord[] = [];
+  let sessionWrapped = 0;
+  let turnWrapped = 0;
+
+  for (const raw of rawTools) {
+    const inCurrentTurn = raw.turnItemId === currentTurnItemId;
+    const expanded =
+      agent === "opencode" && raw.name === "execute" ? executeCalls?.get(raw.id) : undefined;
+    if (expanded?.length) {
+      sessionWrapped++;
+      if (inCurrentTurn) turnWrapped++;
+      for (const sub of expanded) {
+        const rec: ToolCallRecord = { ...sub, inCurrentTurn };
+        allRecords.push(rec);
+        if (inCurrentTurn) turnRecords.push(rec);
+      }
+      continue;
+    }
+    const rec = classifyToolCall(agent, raw, inCurrentTurn);
+    allRecords.push(rec);
+    if (inCurrentTurn) turnRecords.push(rec);
+  }
+
+  const mcpHeuristic = agent !== "codex";
+  return {
+    turn: summarizeTools(turnRecords, turnWrapped, mcpHeuristic),
+    session: summarizeTools(allRecords, sessionWrapped, mcpHeuristic),
+  };
+}
 
 // Keep a byte cursor: character offsets break when a UTF-8 line spans writes.
 export class Tail {
@@ -136,6 +250,8 @@ export class Collector {
   tail = new Tail();
   codex = new Codex();
   rows = new Map<string, ResponseRow>();
+  executeCalls = new Map<string, ExpandedSubCall[]>();
+  executeUpdated = 0;
   updated = 0;
   path = "";
   collect(f: Focus, now = Date.now(), catalog?: PriceCatalog, priceMeta?: PriceMeta) {
@@ -164,6 +280,27 @@ export class Collector {
         if (row) this.rows.set(String(r.id), row);
         this.updated = Number(r.time_updated);
       }
+      if (f.toolCalls.some((t) => t.name === "execute")) {
+        try {
+          const execRows = query(db, (c) =>
+            c
+              .prepare(
+                "SELECT call_id, time_updated, json_extract(data,'$.state.metadata.toolCalls') AS tool_calls FROM session_part WHERE session_id=? AND type='tool' AND json_extract(data,'$.name')='execute' AND time_updated>=? ORDER BY time_updated",
+              )
+              .all(f.native, this.executeUpdated),
+          );
+          for (const er of execRows) {
+            const callId = typeof er.call_id === "string" ? er.call_id : "";
+            if (callId && typeof er.tool_calls === "string") {
+              const expanded = expandOpenCodeExecute(JSON.parse(er.tool_calls));
+              if (expanded) this.executeCalls.set(callId, expanded);
+            }
+            this.executeUpdated = Number(er.time_updated);
+          }
+        } catch {
+          // Older OpenCode schemas without session_part fall back to counting execute as 1 tool call.
+        }
+      }
     } else {
       this.path ||= transcript(f);
       this.tail.read(
@@ -189,6 +326,7 @@ export class Collector {
         ? this.codex.rows
         : Array.from(this.rows.values()).sort((a, b) => a.at - b.at);
     const first = this.codex.started >= start ? this.codex.first : undefined;
-    return snapshot(f.agent, f.turns, rows, now, first, f.context, catalog, priceMeta);
+    const tools = buildToolStats(f.agent, f.toolCalls, f.currentTurnItemId, this.executeCalls);
+    return snapshot(f.agent, f.turns, rows, now, first, f.context, catalog, priceMeta, tools);
   }
 }

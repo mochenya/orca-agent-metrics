@@ -528,7 +528,8 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    details.cost-card > summary {
+    details.cost-card > summary,
+    details.tools-card > summary {
       list-style: none;
       display: flex;
       align-items: center;
@@ -540,13 +541,16 @@
       cursor: pointer;
       font-size: 12px;
     }
-    details.cost-card > summary::-webkit-details-marker {
+    details.cost-card > summary::-webkit-details-marker,
+    details.tools-card > summary::-webkit-details-marker {
       display: none;
     }
-    details.cost-card > summary:hover {
+    details.cost-card > summary:hover,
+    details.tools-card > summary:hover {
       background: var(--soft);
     }
-    details.cost-card[open] .chev {
+    details.cost-card[open] .chev,
+    details.tools-card[open] .chev {
       transform: rotate(90deg);
     }
     .cost-num {
@@ -575,6 +579,78 @@
     .tag-warn {
       background: var(--gold-soft);
       color: var(--gold);
+    }
+    .tag-mcp {
+      background: color-mix(in srgb, var(--read) 14%, transparent);
+      color: var(--read);
+    }
+    .tag-err {
+      background: color-mix(in srgb, var(--danger) 14%, transparent);
+      color: var(--danger);
+    }
+    .tool-stack {
+      display: flex;
+      height: 5px;
+      border-radius: 99px;
+      overflow: hidden;
+      background: var(--soft);
+      margin: 2px 0 8px;
+      gap: 1px;
+    }
+    .tool-stack .seg-builtin {
+      background: var(--accent);
+    }
+    .tool-stack .seg-mcp {
+      background: var(--read);
+    }
+    .tool-stack .seg-err {
+      background: var(--danger);
+    }
+    .tool-subhead {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--muted);
+      margin: 8px 0 2px;
+    }
+    .tool-table {
+      margin-top: 0;
+      font-size: 11px;
+    }
+    .tool-table td {
+      padding: 3px 0;
+      border-top: 1px solid var(--line);
+    }
+    .tool-table td.tool-name {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px;
+      color: var(--fg);
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tool-table td.tool-meta {
+      font-size: 10px;
+      color: var(--muted);
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tool-table td.tool-count {
+      font-weight: 550;
+      padding: 3px 8px;
+      white-space: nowrap;
+    }
+    .tool-table tr.tool-sum td {
+      border-top: 1px dashed var(--line);
+      padding-top: 5px;
+      color: var(--muted);
+      font-size: 10.5px;
+    }
+    .tool-table tr.tool-sum td:last-child {
+      color: var(--fg);
+      font-weight: 600;
     }
     .cost-body {
       margin: 8px 0 0 6px;
@@ -1014,6 +1090,133 @@
         </details>
       </section>`;
     }
+    function renderTools(s, scope, isOpen, t) {
+      const ts = s.tools;
+      if (!ts) {
+        return `<section>
+          <details class="tools-card"${isOpen ? " open" : ""}>
+            <summary>
+              <span class="flex-c">${chev}<b>${t("工具调用", "Tool calls")}</b></span>
+              <span class="cost-num muted">—</span>
+            </summary>
+            <div class="cost-body">
+              <div class="tiny" style="padding:1px 0">${t("暂无工具调用数据", "No tool call data")}</div>
+            </div>
+          </details>
+        </section>`;
+      }
+      // On Latest response tab we don't have per-response tool linkage; show Session totals clearly.
+      const isTurn = scope === 0;
+      const cur = isTurn ? ts.turn : ts.session;
+      const cmp = isTurn ? ts.session : ts.turn;
+      const cmpLabel = isTurn ? t("会话累计", "Session") : t("本轮", "Turn");
+      const summaryTags =
+        (cur.mcp > 0 ? `<span class="tag tag-mcp">MCP ${number(cur.mcp)}</span>` : "") +
+        (cur.failed > 0
+          ? `<span class="tag tag-err">${t("失败 ", "Fail ")}${number(cur.failed)}</span>`
+          : "");
+      const mcpFailed = cur.mcpFailed || 0;
+      const builtinFailed = Math.max(0, cur.failed - mcpFailed);
+      const okBuiltin = Math.max(0, cur.builtin - builtinFailed);
+      const okMcp = Math.max(0, cur.mcp - mcpFailed);
+      const barHtml =
+        cur.total > 0
+          ? `<div class="tool-stack" title="${esc(
+              t(
+                `内置 ${cur.builtin} · MCP ${cur.mcp} · 失败 ${cur.failed}`,
+                `Built-in ${cur.builtin} · MCP ${cur.mcp} · Failed ${cur.failed}`,
+              ),
+            )}">
+              ${okBuiltin > 0 ? `<i class="seg-builtin" style="width:${(100 * okBuiltin) / cur.total}%"></i>` : ""}
+              ${okMcp > 0 ? `<i class="seg-mcp" style="width:${(100 * okMcp) / cur.total}%"></i>` : ""}
+              ${cur.failed > 0 ? `<i class="seg-err" style="width:${(100 * cur.failed) / cur.total}%"></i>` : ""}
+            </div>`
+          : "";
+      const serverHtml =
+        cur.servers.length > 0
+          ? `<div class="tool-subhead">${t("MCP Server", "MCP servers")}</div>
+             <table class="tool-table">
+               <tbody>
+                 ${cur.servers
+                   .slice(0, 6)
+                   .map((sv) => {
+                     const detail = sv.tools
+                       .slice(0, 3)
+                       .map((tl) => `${tl.name} ×${tl.count}`)
+                       .join(" · ");
+                     const errNote = sv.failed > 0 ? ` · ${t("败", "err")} ${sv.failed}` : "";
+                     return `<tr>
+                       <td class="tool-name" title="${esc(sv.server)}">${esc(sv.server)}</td>
+                       <td class="tool-count">${number(sv.count)}</td>
+                       <td class="tool-meta" title="${esc(detail + errNote)}">${esc(detail + errNote)}</td>
+                     </tr>`;
+                   })
+                   .join("")}
+               </tbody>
+             </table>`
+          : "";
+      const builtinHtml =
+        cur.builtins.length > 0
+          ? `<div class="tool-subhead">${t("内置工具 Top 6", "Built-in tools Top 6")}</div>
+             <table class="tool-table">
+               <tbody>
+                 ${cur.builtins
+                   .slice(0, 6)
+                   .map((bt) => {
+                     const meta =
+                       bt.failed > 0 ? t(`失败 ${bt.failed}`, `failed ${bt.failed}`) : "—";
+                     return `<tr>
+                       <td class="tool-name" title="${esc(bt.name)}">${esc(bt.name)}</td>
+                       <td class="tool-count">${number(bt.count)}</td>
+                       <td class="tool-meta">${esc(meta)}</td>
+                     </tr>`;
+                   })
+                   .join("")}
+               </tbody>
+             </table>`
+          : "";
+      const emptyNote =
+        cur.total === 0
+          ? `<div class="tiny" style="padding:1px 0">${t("当前范围暂无工具调用", "No tool calls in this scope")}</div>`
+          : "";
+      const cmpRow = `<table class="tool-table" style="margin-top:4px">
+        <tbody>
+          <tr class="tool-sum">
+            <td colspan="2">${cmpLabel}${scope === 1 ? t("（非单响应）", " (not per-response)") : ""}</td>
+            <td>${number(cmp.total)}${cmp.mcp > 0 ? ` · MCP ${number(cmp.mcp)}` : ""}</td>
+          </tr>
+        </tbody>
+      </table>`;
+      const footLeft =
+        cur.executeWrapped > 0
+          ? t(
+              `含 ${cur.executeWrapped} 次 execute 展开子调用`,
+              `Incl. ${cur.executeWrapped} expanded execute calls`,
+            )
+          : t("按 callId 去重", "Deduplicated by callId");
+      const footRight = cur.mcpHeuristic
+        ? t("MCP 含命名识别", "Heuristic MCP match")
+        : t("结构化 mcpIdentity", "Exact mcpIdentity");
+      return `<section>
+        <details class="tools-card"${isOpen ? " open" : ""}>
+          <summary>
+            <span class="flex-c">${chev}<b>${t("工具调用", "Tool calls")}</b>${summaryTags}</span>
+            <span class="cost-num">${number(cur.total)}</span>
+          </summary>
+          <div class="cost-body">
+            ${barHtml}
+            ${emptyNote}
+            ${serverHtml}
+            ${builtinHtml}
+            ${cmpRow}
+            <div class="cost-foot">
+              <span>${esc(footLeft)}</span>
+              <span>${esc(footRight)}</span>
+            </div>
+          </div>
+        </details>
+      </section>`;
+    }
     const langNames = { icon: "↓ Icons", zh: "中文", en: "English" };
     function syncLangUI(lang) {
       langLabel.textContent = langNames[lang] || langNames.icon;
@@ -1037,7 +1240,7 @@
       document.documentElement.lang = lang === "en" ? "en" : "zh";
       prefBtn.title = t("状态栏显示项", "Status bar items");
       const options = document.querySelector("#options");
-      const config = JSON.stringify([lang, m.hidden]);
+      const config = JSON.stringify([lang, m.hidden, Boolean(m.toolsInHit)]);
       if (options.dataset.config !== config) {
         options.dataset.config = config;
         document.querySelector("#pref-title").textContent = t("状态栏显示项", "Status bar items");
@@ -1045,12 +1248,15 @@
           ["输入", "输出", "推理", "缓存读写", "命中率与次数", "首字与速度", "工作时长"],
           ["Input", "Output", "Reasoning", "Cache R/W", "Hit & count", "TTFT & TPS", "Active time"],
         );
-        options.innerHTML = ["input", "output", "reason", "cache", "hit", "speed", "time"]
-          .map(
-            (id, i) =>
-              `<label><input type="checkbox" value="${id}" ${m.hidden.includes(id) ? "" : "checked"}>${names[i]}</label>`,
-          )
-          .join("");
+        const toolsLabel = t("工具与 MCP（并入命中率）", "Tools & MCP (in Hit)");
+        options.innerHTML =
+          ["input", "output", "reason", "cache", "hit", "speed", "time"]
+            .map(
+              (id, i) =>
+                `<label><input type="checkbox" value="${id}" ${m.hidden.includes(id) ? "" : "checked"}>${names[i]}</label>`,
+            )
+            .join("") +
+          `<label><input type="checkbox" value="toolsInHit" ${m.toolsInHit ? "checked" : ""}>${toolsLabel}</label>`;
         options.onchange = async (e) =>
           render(await orca.plugin.request("visibility", e.target.value));
       }
@@ -1091,6 +1297,7 @@
         s.cost,
         s.totalCost,
         s.priceMeta,
+        s.tools,
         scope,
         lang,
       ]);
@@ -1108,6 +1315,7 @@
       }
       signature = sig;
       const costOpen = Boolean(main.querySelector("details.cost-card[open]"));
+      const toolsOpen = Boolean(main.querySelector("details.tools-card[open]"));
       const opened = new Set(
         [...main.querySelectorAll("details.row-item[open]")].map((el) => el.dataset.at),
       );
@@ -1191,6 +1399,7 @@
         <nav>${tabs.map((v, i) => `<button type="button" data-index="${i}" aria-pressed="${scope === i}">${v}</button>`).join("")}</nav>
         ${renderContext(s.context, t)}
         ${renderCost(s, scope, costOpen, t)}
+        ${renderTools(s, scope, toolsOpen, t)}
         <section>
           <div class="kpi">
             <div>

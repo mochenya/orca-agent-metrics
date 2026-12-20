@@ -63,7 +63,9 @@ export default async function activate(orca: OrcaWorkerApi) {
   let hidden: string[] = Array.isArray(prefs)
     ? prefs.filter((x): x is string => typeof x === "string")
     : [];
-  const view = () => JSON.parse(JSON.stringify({ data, issue, lang, hidden }));
+  // Orca caps statusBarItems at 8 slots, so tools is an opt-in suffix on the existing hit item.
+  let toolsInHit = (await orca.storage.get("toolsInHit")) === true;
+  const view = () => JSON.parse(JSON.stringify({ data, issue, lang, hidden, toolsInHit }));
   let last = "";
   function collectCurrent() {
     try {
@@ -150,12 +152,19 @@ export default async function activate(orca: OrcaWorkerApi) {
     return inflightSync;
   }
   orca.panels.handle("visibility", async (value) => {
+    if (value === "toolsInHit") {
+      toolsInHit = !toolsInHit;
+      await orca.storage.set("toolsInHit", toolsInHit);
+      await refresh();
+      return view();
+    }
     if (
       typeof value === "string" &&
       ["input", "output", "reason", "cache", "hit", "speed", "time"].includes(value)
     ) {
       hidden = hidden.includes(value) ? hidden.filter((id) => id !== value) : [...hidden, value];
       await orca.storage.set("hidden", hidden);
+      await refresh();
     }
     return view();
   });
@@ -173,7 +182,7 @@ export default async function activate(orca: OrcaWorkerApi) {
     return view();
   });
   async function refresh() {
-    const bars = data ? items(data, lang) : null;
+    const bars = data ? items(data, lang, { toolsInHit }) : null;
     for (const id of [
       "agent",
       "input",
