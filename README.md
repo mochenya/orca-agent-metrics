@@ -50,7 +50,7 @@ orca-ide plugin install mochenya/orca-agent-metrics
 
 ```sh
 # 安装指定版本
-orca-ide plugin install mochenya/orca-agent-metrics@v0.2.0
+orca-ide plugin install mochenya/orca-agent-metrics@v0.2.1
 
 # 打开右侧面板
 orca-ide plugin open mochenya.agent-metrics --panel metrics
