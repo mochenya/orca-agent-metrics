@@ -9,6 +9,7 @@ import {
   loadUpdateCache,
   normalizeVersion,
   parsePluginListMatch,
+  parseReleaseTagFromLocation,
   parseUpdateCliResult,
   readCurrentVersion,
   resolveUpdateInfo,
@@ -61,7 +62,6 @@ test("updateCachePath shares the platform cache directory and persists atomicall
   const cache = {
     schemaVersion: 1 as const,
     checkedAt: 12345,
-    etag: '"r1"',
     latestVersion: "0.4.0",
     releaseUrl: "https://github.com/mochenya/orca-agent-metrics/releases/tag/v0.4.0",
   };
@@ -70,55 +70,79 @@ test("updateCachePath shares the platform cache directory and persists atomicall
   assert.equal(readCurrentVersion(), normalizeVersion(readCurrentVersion()));
 });
 
-test("fetchLatestRelease handles 200, 304 ETag, prerelease, and invalid tags", async () => {
-  let seenIfNoneMatch: string | null = null;
+test("parseReleaseTagFromLocation validates redirect targets", () => {
+  assert.deepEqual(
+    parseReleaseTagFromLocation(
+      "https://github.com/mochenya/orca-agent-metrics/releases/tag/v0.4.1",
+    ),
+    {
+      latestVersion: "0.4.1",
+      releaseUrl: "https://github.com/mochenya/orca-agent-metrics/releases/tag/v0.4.1",
+    },
+  );
+  assert.deepEqual(
+    parseReleaseTagFromLocation("/mochenya/orca-agent-metrics/releases/tag/v0.5.0"),
+    {
+      latestVersion: "0.5.0",
+      releaseUrl: "https://github.com/mochenya/orca-agent-metrics/releases/tag/v0.5.0",
+    },
+  );
+  assert.equal(
+    parseReleaseTagFromLocation("https://github.com/mochenya/orca-agent-metrics/releases"),
+    undefined,
+  );
+  assert.equal(
+    parseReleaseTagFromLocation("https://github.com/other/repo/releases/tag/v0.5.0"),
+    undefined,
+  );
+  assert.equal(
+    parseReleaseTagFromLocation(
+      "https://github.com/mochenya/orca-agent-metrics/releases/tag/v0.5.0-rc.1",
+    ),
+    undefined,
+  );
+});
+
+test("fetchLatestRelease reads HEAD redirect Location without api.github.com", async () => {
+  let seenMethod: string | undefined;
+  let seenRedirect: RequestRedirect | undefined;
   const okRes = await fetchLatestRelease({
-    etag: '"old"',
     now: 2000,
     fetchImpl: async (_url, init) => {
-      seenIfNoneMatch = new Headers(init?.headers).get("If-None-Match");
-      return new Response(
-        JSON.stringify({
-          tag_name: "v0.4.0",
-          html_url: "https://github.com/mochenya/orca-agent-metrics/releases/tag/v0.4.0",
-          draft: false,
-          prerelease: false,
-        }),
-        { status: 200, headers: { etag: '"new"' } },
-      );
+      seenMethod = init?.method;
+      seenRedirect = init?.redirect;
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: "https://github.com/mochenya/orca-agent-metrics/releases/tag/v0.4.1",
+        },
+      });
     },
   });
-  assert.equal(seenIfNoneMatch, '"old"');
+  assert.equal(seenMethod, "HEAD");
+  assert.equal(seenRedirect, "manual");
   assert.deepEqual(okRes, {
     status: "updated",
     cache: {
       schemaVersion: 1,
       checkedAt: 2000,
-      etag: '"new"',
-      latestVersion: "0.4.0",
-      releaseUrl: "https://github.com/mochenya/orca-agent-metrics/releases/tag/v0.4.0",
+      latestVersion: "0.4.1",
+      releaseUrl: "https://github.com/mochenya/orca-agent-metrics/releases/tag/v0.4.1",
     },
   });
 
-  const notMod = await fetchLatestRelease({
-    etag: '"new"',
-    now: 3000,
-    fetchImpl: async () => new Response(null, { status: 304 }),
-  });
-  assert.deepEqual(notMod, { status: "not-modified", checkedAt: 3000, etag: '"new"' });
-
   await assert.rejects(() =>
     fetchLatestRelease({
-      fetchImpl: async () =>
-        new Response(JSON.stringify({ tag_name: "v0.4.0-rc.1", prerelease: true }), {
-          status: 200,
-        }),
+      fetchImpl: async () => new Response(null, { status: 403 }),
     }),
   );
   await assert.rejects(() =>
     fetchLatestRelease({
       fetchImpl: async () =>
-        new Response(JSON.stringify({ tag_name: "not-a-ver" }), { status: 200 }),
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://github.com/mochenya/orca-agent-metrics/releases" },
+        }),
     }),
   );
 });

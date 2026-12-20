@@ -4,8 +4,8 @@ import { dirname, join } from "node:path";
 import { cachePath } from "./pricing.ts";
 
 export const GITHUB_REPO = "mochenya/orca-agent-metrics";
-export const RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 export const RELEASES_WEB_PREFIX = `https://github.com/${GITHUB_REPO}/`;
+export const RELEASES_LATEST_URL = `${RELEASES_WEB_PREFIX}releases/latest`;
 export const DEFAULT_PLUGIN_KEY = "mochenya.agent-metrics";
 export const UPDATE_REFRESH_MS = 24 * 60 * 60 * 1000;
 export const UPDATE_RETRY_MS = 30 * 60 * 1000;
@@ -13,7 +13,6 @@ export const UPDATE_RETRY_MS = 30 * 60 * 1000;
 export type UpdateCache = {
   schemaVersion: 1;
   checkedAt: number;
-  etag?: string;
   latestVersion?: string;
   releaseUrl?: string;
 };
@@ -85,6 +84,21 @@ export function sanitizeReleaseUrl(raw: unknown): string | undefined {
   }
 }
 
+export function parseReleaseTagFromLocation(
+  raw: unknown,
+): { latestVersion: string; releaseUrl: string } | undefined {
+  if (typeof raw !== "string" || !raw.trim()) return;
+  const candidate = raw.startsWith("/") ? `https://github.com${raw}` : raw;
+  const releaseUrl = sanitizeReleaseUrl(candidate);
+  if (!releaseUrl) return;
+  const prefix = `${RELEASES_WEB_PREFIX}releases/tag/`;
+  if (!releaseUrl.startsWith(prefix)) return;
+  const tag = decodeURIComponent(releaseUrl.slice(prefix.length).split(/[?#]/)[0]);
+  const latestVersion = normalizeVersion(tag);
+  if (!latestVersion) return;
+  return { latestVersion, releaseUrl };
+}
+
 export function readCurrentVersion(
   manifestUrl: URL = new URL("../orca-plugin.json", import.meta.url),
 ): string {
@@ -112,7 +126,6 @@ function validateUpdateCache(raw: unknown): UpdateCache | undefined {
   return {
     schemaVersion: 1,
     checkedAt: raw.checkedAt,
-    ...(typeof raw.etag === "string" && raw.etag ? { etag: raw.etag } : {}),
     ...(latestVersion ? { latestVersion } : {}),
     ...(releaseUrl ? { releaseUrl } : {}),
   };
@@ -142,12 +155,11 @@ export function saveUpdateCache(cache: UpdateCache, file = updateCachePath()) {
   }
 }
 
-export type FetchReleaseResult =
-  | { status: "updated"; cache: UpdateCache }
-  | { status: "not-modified"; checkedAt: number; etag?: string };
+export type FetchReleaseResult = { status: "updated"; cache: UpdateCache };
 
+// Follow only the /releases/latest redirect header instead of api.github.com so
+// shared NAT/proxy IPs do not trip GitHub's anonymous 60 req/hr REST limit.
 export async function fetchLatestRelease(options?: {
-  etag?: string;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
   now?: number;
@@ -157,36 +169,24 @@ export async function fetchLatestRelease(options?: {
   const now = options?.now ?? Date.now();
   const timeout = AbortSignal.timeout(10_000);
   const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-    "User-Agent": "orca-agent-metrics",
-  };
-  if (options?.etag) headers["If-None-Match"] = options.etag;
-  const res = await fetchFn(options?.url ?? RELEASES_API_URL, { headers, signal });
-  if (res.status === 304) {
-    return {
-      status: "not-modified",
-      checkedAt: now,
-      etag: res.headers.get("etag") ?? options?.etag,
-    };
+  const res = await fetchFn(options?.url ?? RELEASES_LATEST_URL, {
+    method: "HEAD",
+    redirect: "manual",
+    headers: { "User-Agent": "orca-agent-metrics" },
+    signal,
+  });
+  if (![301, 302, 303, 307, 308].includes(res.status)) {
+    throw Error(`GitHub HTTP ${res.status}`);
   }
-  if (!res.ok) throw Error(`GitHub HTTP ${res.status}`);
-  const raw = (await res.json()) as unknown;
-  if (!isRecord(raw) || raw.draft === true || raw.prerelease === true) {
-    throw Error("GitHub invalid release");
-  }
-  const latestVersion = normalizeVersion(raw.tag_name);
-  if (!latestVersion) throw Error("GitHub invalid tag");
-  const releaseUrl = sanitizeReleaseUrl(raw.html_url);
-  const etag = res.headers.get("etag") ?? undefined;
+  const parsed = parseReleaseTagFromLocation(res.headers.get("location"));
+  if (!parsed) throw Error("GitHub invalid release redirect");
   return {
     status: "updated",
     cache: {
       schemaVersion: 1,
       checkedAt: now,
-      ...(etag ? { etag } : {}),
-      latestVersion,
-      ...(releaseUrl ? { releaseUrl } : {}),
+      latestVersion: parsed.latestVersion,
+      releaseUrl: parsed.releaseUrl,
     },
   };
 }

@@ -57,7 +57,7 @@ orca-ide plugin install mochenya/orca-agent-metrics
 On first install, Orca returns `approval_required`. Verify the source (`mochenya/orca-agent-metrics`) and requested grants, then run the full command with the `--approve` fingerprint returned by Orca. Open any chat with activity and click a status bar item to open **Agent Metrics**.
 
 > [!IMPORTANT]
-> The plugin runs as a `trusted-worker` with your user account's file access. It only reads local session databases and logs — it never uploads transcripts or stores conversation copies. The only outbound requests are anonymous ETag-revalidated `GET https://models.dev/api.json` (for public token pricing) and, for release installs, a silent 24h `GET https://api.github.com/repos/mochenya/orca-agent-metrics/releases/latest` (to surface an optional update banner only when a new version is available).
+> The plugin runs as a `trusted-worker` with your user account's file access. It only reads local session databases and logs — it never uploads transcripts or stores conversation copies. The only outbound requests are anonymous ETag-revalidated `GET https://models.dev/api.json` (for public token pricing) and, for release installs, a silent 24h `HEAD https://github.com/mochenya/orca-agent-metrics/releases/latest` redirect check (to surface an optional update banner only when a new version is available).
 
 <details>
 <summary>Pin a version, open the panel, update, or uninstall</summary>

@@ -218,25 +218,14 @@ export default async function activate(orca: OrcaWorkerApi) {
         installed = (await inspectInstalled()) ?? installed;
         if (stopped || installed?.isDev) return;
         const res = await fetchLatestRelease({
-          etag: updateCache?.etag,
           signal: controller.signal,
         });
         if (stopped) return;
-        if (res.status === "updated") {
-          updateCache = res.cache;
-        } else if (updateCache) {
-          updateCache = {
-            ...updateCache,
-            checkedAt: res.checkedAt,
-            ...(res.etag ? { etag: res.etag } : {}),
-          };
-        }
-        if (updateCache) {
-          try {
-            saveUpdateCache(updateCache);
-          } catch {
-            orca.log("Metrics: update cache write failed");
-          }
+        updateCache = res.cache;
+        try {
+          saveUpdateCache(updateCache);
+        } catch {
+          orca.log("Metrics: update cache write failed");
         }
         scheduleUpdateCheck(UPDATE_REFRESH_MS);
       } catch {

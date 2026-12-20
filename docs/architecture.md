@@ -8,14 +8,14 @@ src/
   focus.ts             只读解析当前标签和原生会话标识
   adapters.ts          处理文件偏移、响应去重、客户端字段、模型标识和时间
   pricing.ts           models.dev 精简定价索引、跨平台磁盘缓存、ETag 同步、模型匹配与单条费用估算
-  updates.ts           GitHub 最新 Release 检查、SemVer 比较、ETag 缓存与 CLI 更新结果解析
+  updates.ts           GitHub 最新 Release 重定向检查、SemVer 比较、缓存与 CLI 更新结果解析
   metrics.ts           纯函数聚合（含严格费用求和）、单位和底栏文案
   worker.ts            生命周期、调度、后台价格同步与更新检查、持久化偏好、Orca Host API
   panel.html           隔离的 HTML 面板，无框架和外部资源
 tests/
   metrics.test.ts      合成事件、临时文件和内存数据库
   pricing.test.ts      合成价格表、跨平台缓存路径、ETag 同步、阶梯价与边界测试
-  updates.test.ts      SemVer、URL 校验、ETag 304、开发版过滤与 CLI 退出码测试
+  updates.test.ts      SemVer、URL/重定向校验、开发版过滤与 CLI 退出码测试
 ```
 
 公开的 `agent.status.changed` 面向终端状态，缺少 Native Chat 中逐条模型响应的用量。插件通过读取已保存的变化实现 L1（轮次完成）和 L2（响应完成）更新。无需接管 ACP、修改客户端或拦截模型请求。
@@ -55,7 +55,7 @@ tests/
 
 ## 更新检查与触发
 
-- **上游与缓存**：正式安装版（`isDev === false`）启动时读取本地 `latest-release.json`（与价格表同缓存目录），超过 24 小时匿名请求 `GET https://api.github.com/repos/mochenya/orca-agent-metrics/releases/latest`（携带 `If-None-Match` ETag，304 仅更新 `checkedAt`，失败静默并在 30 分钟后重试）。开发版（`local.agent-metrics`）跳过自动检查与提醒。
+- **上游与缓存**：正式安装版（`isDev === false`）启动时读取本地 `latest-release.json`（与价格表同缓存目录），超过 24 小时匿名发送 `HEAD https://github.com/mochenya/orca-agent-metrics/releases/latest`（`redirect: "manual"`，仅解析 `Location` 响应头里的 `/releases/tag/vX.Y.Z`，避开 `api.github.com` 的匿名 IP 限流；失败静默并在 30 分钟后重试）。开发版（`local.agent-metrics`）跳过自动检查与提醒。
 - **执行与安全边界**：仅在存在新版本（或更新审批/失败反馈）时于面板顶栏下方展示提示条，平时完全隐藏。点击「更新」后由 Worker 调用 `execFile(cli, ["plugin", "update", pluginKey, "--json"])`，**绝不自动传 `--approve`**；退出码 `3`（`approval_required` / `approval_stale`）或失败时转为展示可复制的终端命令（校验命令格式与插件标识），退出码 `0` 或更新期间 Worker 重启断连均提示正在重载。
 
 ## 排障
