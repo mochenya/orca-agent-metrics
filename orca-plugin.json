@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-metrics",
   "name": "Orca Agent Metrics",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "license": "MIT",
   "description": "Live status bar metrics for Orca: track per-turn tokens, cache hits, TTFT/TPS, context window & cost across Codex, OpenCode & Antigravity.",
   "engines": { "orca": ">=1.4.315" },
