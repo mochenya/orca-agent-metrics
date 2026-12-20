@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-metrics",
   "name": "Orca Agent Metrics",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local token, cache and latency metrics for Codex, OpenCode and Antigravity.",
   "engines": { "orca": ">=1.4.315" },
   "execution": "trusted-worker",
