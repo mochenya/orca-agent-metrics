@@ -19,9 +19,15 @@
       --gold: light-dark(#b57520, #f0b55e);
       --gold-soft: color-mix(in srgb, var(--gold) 14%, transparent);
       --danger: light-dark(#c53939, #f27474);
+      --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
     }
     * {
       box-sizing: border-box;
+    }
+    :is(button, summary, input[type="checkbox"]):focus-visible {
+      outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+      outline-offset: 2px;
+      border-radius: 5px;
     }
     body {
       margin: 0;
@@ -137,6 +143,10 @@
     }
     .dot-gold {
       background: var(--gold);
+      opacity: 1;
+    }
+    .dot-danger {
+      background: var(--danger);
       opacity: 1;
     }
     @keyframes pulse {
@@ -437,6 +447,10 @@
       color: var(--read);
       font-weight: 600;
     }
+    .val-err {
+      color: var(--danger);
+      font-weight: 600;
+    }
     .hit-row {
       margin-top: 10px;
       font-size: 12px;
@@ -585,7 +599,20 @@
       color: var(--read);
     }
     .tag-err {
-      background: color-mix(in srgb, var(--danger) 14%, transparent);
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+    .tool-err {
+      display: inline-flex;
+      align-items: center;
+      flex: 0 0 auto;
+      padding: 0 5px;
+      border-radius: 99px;
+      font-size: 10px;
+      font-weight: 550;
+      line-height: 1.5;
+      white-space: nowrap;
+      background: var(--danger-soft);
       color: var(--danger);
     }
     .tool-stack {
@@ -594,7 +621,7 @@
       border-radius: 99px;
       overflow: hidden;
       background: var(--soft);
-      margin: 2px 0 8px;
+      margin: 2px 0 5px;
       gap: 1px;
     }
     .tool-stack .seg-builtin {
@@ -606,40 +633,62 @@
     .tool-stack .seg-err {
       background: var(--danger);
     }
+    .tool-legend {
+      margin-bottom: 4px;
+    }
     .tool-subhead {
       font-size: 10px;
       font-weight: 600;
       color: var(--muted);
-      margin: 8px 0 2px;
+      margin: 9px 0 2px;
     }
     .tool-table {
       margin-top: 0;
       font-size: 11px;
+      table-layout: fixed;
     }
     .tool-table td {
-      padding: 3px 0;
+      padding: 3.5px 0;
       border-top: 1px solid var(--line);
+      vertical-align: middle;
     }
-    .tool-table td.tool-name {
+    .tool-table tr.has-err:hover td {
+      background: color-mix(in srgb, var(--danger) 6%, transparent);
+    }
+    .tool-table td.tool-main {
+      width: auto;
+      padding-right: 8px;
+      text-align: left;
+    }
+    .tool-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+    .tool-name {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 10.5px;
       color: var(--fg);
-      max-width: 150px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      min-width: 0;
     }
-    .tool-table td.tool-meta {
+    .tool-meta {
+      margin-top: 1px;
       font-size: 10px;
       color: var(--muted);
-      max-width: 150px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
     .tool-table td.tool-count {
-      font-weight: 550;
-      padding: 3px 8px;
+      width: 48px;
+      font-weight: 600;
+      color: var(--fg);
+      text-align: right;
       white-space: nowrap;
     }
     .tool-table tr.tool-sum td {
@@ -945,9 +994,11 @@
         hasUsed || hasWin
           ? `${hasUsed ? number(ctx.used) : "—"} / ${hasWin ? number(ctx.window) : "—"}`
           : "";
+      const pctCls =
+        pct == null ? "muted" : pct >= 90 ? "val-err" : pct >= 75 ? "val-gold" : "muted";
       const right =
         hasUsed || hasWin
-          ? `<b>${compact(ctx?.used)}</b> <span class="muted">/ ${compact(ctx?.window)}${pct == null ? "" : " · " + pct.toFixed(1) + "%"}</span>`
+          ? `<b>${compact(ctx?.used)}</b> <span class="muted">/ ${compact(ctx?.window)}</span>${pct == null ? "" : ` <span class="muted">·</span> <span class="${pctCls}">${pct.toFixed(1)}%</span>`}`
           : `<span class="muted">—</span>`;
       const bar =
         pct == null
@@ -1089,7 +1140,7 @@
           <div class="cost-body">
             ${body}
             <div class="cost-foot">
-              <span title="${esc(footTitle)}">${esc(footText)}</span>
+              <span class="${meta.state === "error" ? "val-err" : ""}" title="${esc(footTitle)}">${esc(footText)}</span>
               <button type="button" class="ghost-btn" data-action="refresh-prices"${syncing ? " disabled" : ""}>${refreshIcon}${t("刷新", "Refresh")}</button>
             </div>
           </div>
@@ -1125,18 +1176,36 @@
       const builtinFailed = Math.max(0, cur.failed - mcpFailed);
       const okBuiltin = Math.max(0, cur.builtin - builtinFailed);
       const okMcp = Math.max(0, cur.mcp - mcpFailed);
+      const failPct = (failed, total) =>
+        total > 0 ? ((100 * failed) / total).toFixed(1) + "%" : "";
       const barHtml =
         cur.total > 0
           ? `<div class="tool-stack" title="${esc(
               t(
-                `内置 ${cur.builtin} · MCP ${cur.mcp} · 失败 ${cur.failed}`,
-                `Built-in ${cur.builtin} · MCP ${cur.mcp} · Failed ${cur.failed}`,
+                `内置成功 ${okBuiltin} · MCP 成功 ${okMcp} · 失败 ${cur.failed}（总 ${cur.total}）`,
+                `Built-in ok ${okBuiltin} · MCP ok ${okMcp} · Failed ${cur.failed} (total ${cur.total})`,
               ),
             )}">
               ${okBuiltin > 0 ? `<i class="seg-builtin" style="width:${(100 * okBuiltin) / cur.total}%"></i>` : ""}
               ${okMcp > 0 ? `<i class="seg-mcp" style="width:${(100 * okMcp) / cur.total}%"></i>` : ""}
               ${cur.failed > 0 ? `<i class="seg-err" style="width:${(100 * cur.failed) / cur.total}%"></i>` : ""}
+            </div>
+            <div class="flex-b tiny tool-legend">
+              <div class="legend">
+                ${cur.builtin > 0 ? `<span class="flex-c"><i class="dot dot-accent"></i>${t("内置", "Built-in")} ${number(cur.builtin)}</span>` : ""}
+                ${cur.mcp > 0 ? `<span class="flex-c"><i class="dot dot-read"></i>MCP ${number(cur.mcp)}</span>` : ""}
+              </div>
+              ${cur.failed > 0 ? `<span class="flex-c val-err" title="${esc(t(`失败 ${cur.failed} / ${cur.total}${mcpFailed > 0 ? `（含 MCP ${mcpFailed}）` : ""}`, `Failed ${cur.failed} / ${cur.total}${mcpFailed > 0 ? ` (incl. MCP ${mcpFailed})` : ""}`))}"><i class="dot dot-danger"></i>${t("失败", "Fail")} ${number(cur.failed)} · ${failPct(cur.failed, cur.total)}</span>` : ""}
             </div>`
+          : "";
+      const errBadge = (failed, total) =>
+        failed > 0
+          ? `<span class="tool-err" title="${esc(
+              t(
+                `失败 ${failed} / ${total}（${failPct(failed, total)}）`,
+                `Failed ${failed} / ${total} (${failPct(failed, total)})`,
+              ),
+            )}">${t("失败 ", "Fail ")}${number(failed)}</span>`
           : "";
       const serverHtml =
         cur.servers.length > 0
@@ -1150,11 +1219,24 @@
                        .slice(0, 3)
                        .map((tl) => `${tl.name} ×${tl.count}`)
                        .join(" · ");
-                     const errNote = sv.failed > 0 ? ` · ${t("败", "err")} ${sv.failed}` : "";
-                     return `<tr>
-                       <td class="tool-name" title="${esc(sv.server)}">${esc(sv.server)}</td>
+                     const tip =
+                       `${sv.server} · ${sv.count}` +
+                       (sv.failed > 0
+                         ? t(
+                             ` · 失败 ${sv.failed} (${failPct(sv.failed, sv.count)})`,
+                             ` · failed ${sv.failed} (${failPct(sv.failed, sv.count)})`,
+                           )
+                         : "") +
+                       (detail ? `\n${detail}` : "");
+                     return `<tr class="${sv.failed > 0 ? "has-err" : ""}" title="${esc(tip)}">
+                       <td class="tool-main">
+                         <div class="tool-line">
+                           <span class="tool-name">${esc(sv.server)}</span>
+                           ${errBadge(sv.failed, sv.count)}
+                         </div>
+                         ${detail ? `<div class="tool-meta">${esc(detail)}</div>` : ""}
+                       </td>
                        <td class="tool-count">${number(sv.count)}</td>
-                       <td class="tool-meta" title="${esc(detail + errNote)}">${esc(detail + errNote)}</td>
                      </tr>`;
                    })
                    .join("")}
@@ -1169,12 +1251,22 @@
                  ${cur.builtins
                    .slice(0, 6)
                    .map((bt) => {
-                     const meta =
-                       bt.failed > 0 ? t(`失败 ${bt.failed}`, `failed ${bt.failed}`) : "—";
-                     return `<tr>
-                       <td class="tool-name" title="${esc(bt.name)}">${esc(bt.name)}</td>
+                     const tip =
+                       `${bt.name} · ${bt.count}` +
+                       (bt.failed > 0
+                         ? t(
+                             ` · 失败 ${bt.failed} (${failPct(bt.failed, bt.count)})`,
+                             ` · failed ${bt.failed} (${failPct(bt.failed, bt.count)})`,
+                           )
+                         : "");
+                     return `<tr class="${bt.failed > 0 ? "has-err" : ""}" title="${esc(tip)}">
+                       <td class="tool-main">
+                         <div class="tool-line">
+                           <span class="tool-name">${esc(bt.name)}</span>
+                           ${errBadge(bt.failed, bt.count)}
+                         </div>
+                       </td>
                        <td class="tool-count">${number(bt.count)}</td>
-                       <td class="tool-meta">${esc(meta)}</td>
                      </tr>`;
                    })
                    .join("")}
@@ -1188,8 +1280,8 @@
       const cmpRow = `<table class="tool-table" style="margin-top:4px">
         <tbody>
           <tr class="tool-sum">
-            <td colspan="2">${cmpLabel}${scope === 1 ? t("（非单响应）", " (not per-response)") : ""}</td>
-            <td>${number(cmp.total)}${cmp.mcp > 0 ? ` · MCP ${number(cmp.mcp)}` : ""}</td>
+            <td class="tool-main">${cmpLabel}${scope === 1 ? t("（非单响应）", " (not per-response)") : ""}${cmp.mcp > 0 ? ` · MCP ${number(cmp.mcp)}` : ""}</td>
+            <td class="tool-count">${number(cmp.total)}</td>
           </tr>
         </tbody>
       </table>`;
