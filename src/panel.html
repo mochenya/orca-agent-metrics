@@ -1046,9 +1046,15 @@
         }
         return fmtRate(applied);
       };
-      const body = !latest
-        ? `<div class="tiny" style="padding:1px 0">${t("未匹配到公开单价（不按 0 计）", "No public rate matched (not treated as 0)")}</div>`
-        : `<div class="model-row">
+      const body =
+        c.count === 0
+          ? `<div class="tiny" style="padding:1px 0">${t("当前范围暂无已记录响应", "No observed responses in this scope")}</div>` +
+            (compare?.usd != null
+              ? `<table class="cost-table" style="margin-top:4px"><tbody><tr class="cost-sum"><td>${compareLabel}</td><td></td><td>${money(compare.usd)}</td></tr></tbody></table>`
+              : "")
+          : !latest
+            ? `<div class="tiny" style="padding:1px 0">${t("未匹配到公开单价（不按 0 计）", "No public rate matched (not treated as 0)")}</div>`
+            : `<div class="model-row">
             <span class="flex-c" style="min-width:0;gap:5px">
               <span class="model-key" title="${esc(c.modelKey)}">${esc(c.modelKey)}</span>
               ${c.modelCount > 1 ? `<span class="tag">+${c.modelCount - 1}</span>` : ""}
