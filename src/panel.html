@@ -919,6 +919,13 @@
       font-size: 10.5px;
       color: var(--muted);
     }
+    .ver {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10px;
+      opacity: 0.78;
+      white-space: nowrap;
+      flex: 0 0 auto;
+    }
   </style>
   <header>
     <div class="header-top">
@@ -1584,6 +1591,9 @@
         options.onchange = async (e) =>
           render(await orca.plugin.request("visibility", e.target.value));
       }
+      const verHtml = m.update?.currentVersion
+        ? `<span class="ver">v${esc(m.update.currentVersion)}</span>`
+        : "";
       if (!s) {
         signature = "";
         stateRow.hidden = true;
@@ -1594,7 +1604,11 @@
                 "Local source unavailable. Check version and paths.",
               )
             : t("选择一个已开始对话的本地聊天标签页。", "Select a local chat with activity.")
-        }</div>`;
+        }</div>${
+          verHtml
+            ? `<footer class="flex-b"><span>${t("本地只读", "Local, read-only")}</span>${verHtml}</footer>`
+            : ""
+        }`;
         return;
       }
       const agent =
@@ -1622,6 +1636,7 @@
         s.totalCost,
         s.priceMeta,
         s.tools,
+        m.update?.currentVersion,
         scope,
         lang,
       ]);
@@ -1785,6 +1800,7 @@
         </section>
         <footer class="flex-b">
           <span>${t("本地只读 · — 表示无数据", "Local, read-only · — unavailable")}</span>
+          ${verHtml}
         </footer>`;
     }
     prefBtn.onclick = () => {
