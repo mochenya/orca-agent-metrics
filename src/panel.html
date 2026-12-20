@@ -1200,9 +1200,6 @@
               `Incl. ${cur.executeWrapped} expanded execute calls`,
             )
           : t("按 callId 去重", "Deduplicated by callId");
-      const footRight = cur.mcpHeuristic
-        ? t("MCP 含命名识别", "Heuristic MCP match")
-        : t("结构化 mcpIdentity", "Exact mcpIdentity");
       return `<section>
         <details class="tools-card"${isOpen ? " open" : ""}>
           <summary>
@@ -1217,7 +1214,6 @@
             ${cmpRow}
             <div class="cost-foot">
               <span>${esc(footLeft)}</span>
-              <span>${esc(footRight)}</span>
             </div>
           </div>
         </details>
