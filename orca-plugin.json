@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 2,
+  "id": "agent-metrics",
+  "name": "Orca Agent Metrics",
+  "version": "0.1.0",
+  "description": "Local token, cache and latency metrics for Codex, OpenCode and Antigravity.",
+  "engines": { "orca": ">=1.4.315" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      { "id": "metrics", "title": "Agent Metrics", "icon": "activity", "entry": "src/panel.html" }
+    ],
+    "commands": [{ "id": "show", "title": "Open Agent Metrics" }],
+    "statusBarItems": [
+      { "id": "agent", "text": "…", "command": "show", "alignment": "left" },
+      { "id": "input", "text": "…", "command": "show", "alignment": "left" },
+      { "id": "output", "text": "…", "command": "show", "alignment": "left" },
+      { "id": "reason", "text": "…", "command": "show", "alignment": "left" },
+      { "id": "cache", "text": "…", "command": "show", "alignment": "left" },
+      { "id": "hit", "text": "…", "command": "show", "alignment": "right" },
+      { "id": "speed", "text": "…", "command": "show", "alignment": "right" },
+      { "id": "time", "text": "…", "command": "show", "alignment": "right" }
+    ]
+  },
+  "capabilities": [{ "kind": "storage:own" }]
+}

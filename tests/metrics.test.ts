@@ -1,0 +1,141 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { appendFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { activeTab } from "../src/focus.ts";
+import { Codex, Tail, openCodeRow, agyRow } from "../src/adapters.ts";
+import { hit, compact, duration, elapsed, items, snapshot, sum } from "../src/metrics.ts";
+
+test("active group wins over background tabs, including a switch to an editor", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(
+      "CREATE TABLE profile_state_document_parts(domain TEXT,part_key TEXT PRIMARY KEY,payload TEXT)",
+    );
+    const set = (key: string[], value: unknown) =>
+      db
+        .prepare("INSERT OR REPLACE INTO profile_state_document_parts VALUES(?,?,?)")
+        .run("workspaceSession", JSON.stringify(key), JSON.stringify(value));
+    set(["activeWorktreeId"], "a");
+    set(
+      ["tabGroups", "a"],
+      [
+        { id: "b", activeTabId: "editor" },
+        { id: "c", activeTabId: "chat" },
+      ],
+    );
+    set(["activeGroupIdByWorktree", "a"], "c");
+    assert.equal(activeTab(db), "chat");
+    set(["activeGroupIdByWorktree", "a"], "b");
+    assert.equal(activeTab(db), "editor");
+  } finally {
+    db.close();
+  }
+});
+test("byte cursor handles partial UTF-8 and truncation", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "metrics-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, "rows"),
+    tail = new Tail();
+  let lines: string[] = [];
+  const read = () =>
+    tail.read(
+      file,
+      () => (lines = []),
+      (v) => lines.push(v),
+    );
+  const bytes = Buffer.from("one\n二\n");
+  writeFileSync(file, bytes.subarray(0, 5));
+  read();
+  assert.deepEqual(lines, ["one"]);
+  appendFileSync(file, bytes.subarray(5));
+  read();
+  read();
+  assert.deepEqual(lines, ["one", "二"]);
+  writeFileSync(file, "3\n");
+  read();
+  assert.deepEqual(lines, ["3"]);
+});
+test("Codex replay, included cache and turn TTFT reset", () => {
+  const c = new Codex();
+  const event = (type: string, fields = {}) =>
+    c.accept(
+      JSON.stringify({
+        timestamp: "2026-01-01T00:00:00Z",
+        type: "event_msg",
+        payload: { type, ...fields },
+      }),
+    );
+  const info = {
+    total_token_usage: { total_tokens: 120 },
+    last_token_usage: {
+      input_tokens: 100,
+      cached_input_tokens: 80,
+      cache_write_input_tokens: 0,
+      output_tokens: 20,
+      reasoning_output_tokens: 7,
+    },
+  };
+  event("token_count", { info });
+  event("token_count", { info });
+  assert.equal(c.rows.length, 1);
+  assert.equal(c.rows[0].input, 20);
+  assert.equal(c.rows[0].output, 20);
+  event("task_complete", { time_to_first_token_ms: 33 });
+  assert.equal(c.first, 33);
+  event("task_started");
+  assert.equal(c.first, undefined);
+});
+test("OpenCode measures generation only after first token, ignores pending rows", () => {
+  const row = (time: object) =>
+    openCodeRow(
+      JSON.stringify({ tokens: { input: 2, output: 100, cache: { read: 8, write: 0 } }, time }),
+    );
+  assert.equal(row({ created: 100 }), undefined);
+  const r = row({ created: 100, firstToken: 1100, streamed: 3100, completed: 3300 })!;
+  assert.equal(r.ttft, 1000);
+  assert.equal(r.speed, 50);
+  assert.equal(r.duration, 3200);
+  assert.equal(row({ created: 100, completed: 200 })?.speed, undefined);
+});
+test("Antigravity cannot infer a hit rate from absent writes", () => {
+  const r = agyRow(
+    JSON.stringify({
+      status: "DONE",
+      created_at: "2026-01-01T00:00:00Z",
+      input_tokens: 4,
+      output_tokens: 2,
+      cache_read_tokens: 11,
+    }),
+  )!;
+  assert.equal(hit(r), undefined);
+  assert.equal(sum([r, { ...r, write: 0 }]).write, undefined);
+  assert.equal(hit({ read: 0, write: 0, input: 0 }), undefined);
+  assert.equal(hit({ read: 8, write: 1, input: 1 }), 80);
+});
+test("turn resets only the increment and work excludes idle gaps or overlap", () => {
+  const turns = [
+    { state: "completed", startedAt: 10, completedAt: 20 },
+    { state: "running", startedAt: 50 },
+  ];
+  assert.equal(elapsed([...turns, { state: "running", startedAt: 55 }], 60), 20);
+  const s = snapshot(
+    "codex",
+    turns,
+    [
+      { at: 11, input: 1000 },
+      { at: 51, input: 200, read: 800, write: 0 },
+    ],
+    60,
+  );
+  assert.equal(s.work, 20);
+  assert.equal(s.time, 10);
+  assert.equal(s.count, 1);
+  assert.equal(items(s, "icon").input[0], "↓1.2k(+200)");
+  assert.equal(items(s, "en").hit[0], "Hit 80.0% ×1");
+  assert.match(items(s, "zh").hit[1], /缓存命中率/);
+  assert.equal(compact(72704), "72.7k");
+  assert.equal(duration(125000), "2m05s");
+});

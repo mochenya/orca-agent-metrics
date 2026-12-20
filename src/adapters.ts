@@ -1,0 +1,181 @@
+import { closeSync, openSync, readSync, readdirSync, statSync, existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { query, root, type Focus } from "./focus.ts";
+import { snapshot, type ResponseRow } from "./metrics.ts";
+
+// Keep a byte cursor: character offsets break when a UTF-8 line spans writes.
+export class Tail {
+  offset = 0;
+  inode = -1;
+  read(path: string, reset: () => void, accept: (line: string) => void) {
+    const { size, ino } = statSync(path);
+    if (this.inode !== ino || size < this.offset) {
+      reset();
+      this.offset = 0;
+      this.inode = ino;
+    }
+    if (size === this.offset) return;
+    const fd = openSync(path, "r");
+    try {
+      let partial = Buffer.alloc(0);
+      let cursor = this.offset;
+      const chunk = Buffer.alloc(256 * 1024);
+      while (cursor < size) {
+        const n = readSync(fd, chunk, 0, Math.min(chunk.length, size - cursor), cursor);
+        if (!n) break;
+        cursor += n;
+        const data = Buffer.concat([partial, chunk.subarray(0, n)]);
+        let start = 0;
+        for (let i = data.indexOf(10); i >= 0; i = data.indexOf(10, start)) {
+          const line = data.toString("utf8", start, i);
+          start = i + 1;
+          if (line) accept(line);
+          this.offset = cursor - data.length + start;
+        }
+        partial = data.subarray(start);
+      }
+    } finally {
+      closeSync(fd);
+    }
+  }
+}
+
+export class Codex {
+  rows: ResponseRow[] = [];
+  first?: number;
+  started = 0;
+  previous = 0;
+  accept(line: string) {
+    if (!line.includes('"event_msg"')) return;
+    const { payload: p, timestamp, type } = JSON.parse(line);
+    if (type !== "event_msg") return;
+    const at = Date.parse(timestamp);
+    if (p.type === "task_started") {
+      this.started = at;
+      this.first = undefined;
+    }
+    if (p.type === "task_complete") this.first = p.time_to_first_token_ms ?? undefined;
+    if (p.type !== "token_count") return;
+    const count = p.info?.total_token_usage?.total_tokens;
+    const u = p.info?.last_token_usage;
+    // Rate-limit notifications can replay the last counters.
+    if (!u || !(count > this.previous)) return;
+    this.previous = count;
+    const read = u.cached_input_tokens,
+      write = u.cache_write_input_tokens;
+    this.rows.push({
+      at,
+      input: read == null ? undefined : Math.max(0, u.input_tokens - read - (write ?? 0)),
+      read,
+      write,
+      output: u.output_tokens,
+      reason: u.reasoning_output_tokens,
+    });
+  }
+}
+export function openCodeRow(data: string): ResponseRow | undefined {
+  const { tokens: u, time: t } = JSON.parse(data);
+  if (!u || !t?.completed || !t.created) return;
+  const ms = t.streamed - t.firstToken;
+  return {
+    at: t.created,
+    input: u.input,
+    output: u.output,
+    reason: u.reasoning,
+    read: u.cache?.read,
+    write: u.cache?.write,
+    duration: t.completed - t.created,
+    ttft: t.firstToken >= t.created ? t.firstToken - t.created : undefined,
+    speed: ms > 0 && u.output != null ? (u.output * 1000) / ms : undefined,
+  };
+}
+export function agyRow(line: string): ResponseRow | undefined {
+  const p = JSON.parse(line);
+  if (p.status !== "DONE" || p.output_tokens == null) return;
+  const at = Date.parse(p.created_at);
+  if (!Number.isFinite(at)) return;
+  return {
+    at,
+    input: p.input_tokens,
+    output: p.output_tokens,
+    read: p.cache_read_tokens,
+    write: p.cache_write_tokens,
+  };
+}
+function transcript(f: Focus) {
+  if (f.agent === "codex") {
+    const base = resolve(f.home ?? join(homedir(), ".codex"), "sessions");
+    const path = resolve(base, f.suffix);
+    if (!path.startsWith(base + "/") || !path.endsWith("-" + f.native + ".jsonl"))
+      throw Error("rollout");
+    return path;
+  }
+  const dir = join(root, "agy-sessions");
+  const file = readdirSync(dir)
+    .map((id) => join(dir, id, "brain", f.native, ".system_generated/logs/transcript_full.jsonl"))
+    .find(existsSync);
+  if (!file) throw Error("transcript");
+  return file;
+}
+export class Collector {
+  key = "";
+  tail = new Tail();
+  codex = new Codex();
+  rows = new Map<string, ResponseRow>();
+  updated = 0;
+  path = "";
+  collect(f: Focus, now = Date.now()) {
+    const key = f.agent + "/" + f.native;
+    if (this.key !== key) {
+      // Drop the old session on focus change. Never show another chat's metrics on I/O failure.
+      Object.assign(this, new Collector());
+      this.key = key;
+    }
+    const start = f.turns.at(-1)!.startedAt;
+    if (f.agent === "opencode") {
+      const db = join(
+        process.env.XDG_DATA_HOME || join(homedir(), ".local/share"),
+        "opencode/opencode.db",
+      );
+      // Include timestamp ties: an in-flight row may finish in the same millisecond.
+      const records = query(db, (c) =>
+        c
+          .prepare(
+            "SELECT id,time_updated,json_object('tokens',json(data)->'$.tokens','time',json(data)->'$.time') AS stats FROM session_message WHERE session_id=? AND type='assistant' AND time_updated>=? ORDER BY time_updated",
+          )
+          .all(f.native, this.updated),
+      );
+      for (const r of records) {
+        const row = openCodeRow(String(r.stats));
+        if (row) this.rows.set(String(r.id), row);
+        this.updated = Number(r.time_updated);
+      }
+    } else {
+      this.path ||= transcript(f);
+      this.tail.read(
+        this.path,
+        () => {
+          this.codex = new Codex();
+          this.rows.clear();
+        },
+        (line) => {
+          if (f.agent === "codex") this.codex.accept(line);
+          else {
+            const r = agyRow(line);
+            if (r) {
+              // Antigravity timestamps have only second precision.
+              this.rows.set(String(JSON.parse(line).step_index), r);
+            }
+          }
+        },
+      );
+    }
+    const rows =
+      f.agent === "codex"
+        ? this.codex.rows
+        : Array.from(this.rows.values()).sort((a, b) => a.at - b.at);
+    const first = this.codex.started >= start ? this.codex.first : undefined;
+    return snapshot(f.agent, f.turns, rows, now, first);
+  }
+}

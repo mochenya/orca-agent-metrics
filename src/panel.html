@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --line: color-mix(in srgb, currentColor 12%, transparent);
+      --soft: color-mix(in srgb, currentColor 5%, transparent);
+      --muted: light-dark(#616779, #a7afc2);
+      --accent: light-dark(#4759af, #aeb9ff);
+      --green: light-dark(#137c70, #5cd9bc);
+      --gold: light-dark(#b57729, #efb762);
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: light-dark(#f8f9fc, #20222c);
+      margin: 0;
+      padding: 16px;
+      color: light-dark(#263048, #e1e6f2);
+      font:
+        13px/1.55 system-ui,
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    header,
+    .row,
+    summary,
+    .legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    header {
+      font-weight: 650;
+      font-size: 15px;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 6px;
+    }
+    select {
+      font-size: 12px;
+      border: 1px solid var(--line);
+    }
+    option {
+      background: Canvas;
+    }
+    nav {
+      margin: 15px 0;
+      display: flex;
+      background: var(--soft);
+      border-radius: 8px;
+      padding: 3px;
+    }
+    nav button {
+      flex: 1;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    button[aria-pressed="true"] {
+      color: var(--accent);
+      background: light-dark(white, #393e52);
+      box-shadow: 0 1px 3px #0001;
+      font-weight: 600;
+    }
+    small,
+    .legend,
+    th,
+    footer,
+    sub {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 400;
+    }
+    sub {
+      vertical-align: baseline;
+    }
+    section {
+      padding: 15px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    h2 {
+      margin: 0 0 9px;
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .kpi {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    strong {
+      display: block;
+      font-size: clamp(16px, 5vw, 22px);
+      font-weight: 600;
+      letter-spacing: -0.6px;
+    }
+    .kpi div:first-child,
+    .accent {
+      color: var(--accent);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: right;
+    }
+    td,
+    th {
+      padding: 4px 0;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    td:first-child {
+      color: var(--muted);
+    }
+    .track {
+      display: flex;
+      overflow: hidden;
+      height: 8px;
+      border-radius: 6px;
+      background: var(--soft);
+      margin: 8px 0;
+    }
+    .track i {
+      background: var(--green);
+    }
+    .track i + i {
+      background: var(--accent);
+    }
+    .track i + i + i {
+      background: var(--gold);
+    }
+    .legend {
+      flex-wrap: wrap;
+    }
+    summary {
+      cursor: pointer;
+      padding: 7px 0;
+    }
+    summary:hover,
+    details[open] {
+      background: var(--soft);
+    }
+    details {
+      border-radius: 5px;
+      padding: 0 5px;
+    }
+    details small {
+      display: block;
+      padding-bottom: 8px;
+    }
+    summary span {
+      flex: 1;
+      max-width: 100px;
+      height: 5px;
+      background: var(--soft);
+      border-radius: 5px;
+      overflow: hidden;
+    }
+    summary i {
+      display: block;
+      height: 100%;
+      background: var(--accent);
+    }
+    footer {
+      padding: 12px 0;
+    }
+    .live {
+      color: var(--green);
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: 28px;
+      margin-top: 8px;
+    }
+    #preferences {
+      margin: 6px 0;
+    }
+    #options {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+      padding: 8px 0;
+      font-size: 12px;
+    }
+    #options label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    input {
+      accent-color: var(--accent);
+    }
+  </style>
+  <header>
+    <span>Agent Metrics</span
+    ><select aria-label="Status bar language">
+      <option value="icon">↓ Icons</option>
+      <option value="zh">中文</option>
+      <option value="en">English</option>
+    </select>
+  </header>
+  <details id="preferences">
+    <summary><small id="title"></small><small>⌄</small></summary>
+    <div id="options"></div>
+  </details>
+  <main>…</main>
+  <script>
+    const main = document.querySelector("main"),
+      select = document.querySelector("select");
+    let model,
+      scope = 0,
+      signature = "";
+    const number = (n) => (n == null ? "—" : Number(n).toLocaleString("en-US"));
+    const time = (ms) =>
+      ms == null
+        ? "—"
+        : ms < 60000
+          ? (ms / 1000).toFixed(2) + "s"
+          : Math.floor(ms / 60000) +
+            "m" +
+            String(Math.floor(ms / 1000) % 60).padStart(2, "0") +
+            "s";
+    const rate = (v) => (v == null ? "—" : v.toFixed(1));
+    function spark(rows, key) {
+      const a = rows
+        .map((r) => r[key])
+        .filter(Number.isFinite)
+        .reverse();
+      if (a.length < 2) return "";
+      const max = Math.max(...a, 1);
+      return (
+        '<svg viewBox="0 0 100 28" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="' +
+        a.map((v, i) => (100 * i) / (a.length - 1) + "," + (26 - (24 * v) / max)).join(" ") +
+        '"/></svg>'
+      );
+    }
+    function render(m) {
+      model = m;
+      const { data: s, lang, issue } = m;
+      select.value = lang;
+      const t = (zh, en) => (lang === "en" ? en : zh);
+      document.documentElement.lang = lang === "en" ? "en" : "zh";
+      const options = document.querySelector("#options");
+      const config = JSON.stringify([lang, m.hidden]);
+      if (options.dataset.config !== config) {
+        options.dataset.config = config;
+        document.querySelector("#title").textContent = t("状态栏显示项", "Status bar items");
+        const names = t(
+          ["输入", "输出", "推理", "缓存读写", "命中率与次数", "首字与速度", "工作时长"],
+          ["Input", "Output", "Reasoning", "Cache R/W", "Hit & count", "TTFT & TPS", "Active time"],
+        );
+        options.innerHTML = ["input", "output", "reason", "cache", "hit", "speed", "time"]
+          .map(
+            (id, i) =>
+              `<label><input type="checkbox" value="${id}" ${m.hidden.includes(id) ? "" : "checked"}>${names[i]}</label>`,
+          )
+          .join("");
+        options.onchange = async (e) =>
+          render(await orca.plugin.request("visibility", e.target.value));
+      }
+      if (!s) {
+        signature = "";
+        main.textContent =
+          issue === "source"
+            ? t(
+                "无法读取本地数据，请检查版本和路径。",
+                "Local source unavailable. Check version and paths.",
+              )
+            : t("选择一个已开始对话的本地聊天标签页。", "Select a local chat with activity.");
+        return;
+      }
+      const sig = JSON.stringify([
+        s.agent,
+        s.start,
+        s.state,
+        s.total,
+        s.current,
+        s.history[0],
+        s.ttft,
+        scope,
+        lang,
+      ]);
+      if (sig === signature) {
+        document.querySelector("#clock").textContent = time(
+          scope === 2 ? s.work : scope === 1 ? s.history[0]?.duration : s.time,
+        );
+        document.querySelector("#work").textContent = time(s.work);
+        return;
+      }
+      signature = sig;
+      const opened = new Set(
+        [...main.querySelectorAll("details[open]")].map((el) => el.dataset.at),
+      );
+      const latest = s.history[0],
+        u = [s.current, latest, s.total][scope] ?? {};
+      const rows =
+        scope === 2
+          ? s.history
+          : scope === 1
+            ? s.history.slice(0, 1)
+            : s.history.filter((r) => r.at >= s.start);
+      // Missing generation timestamps are common. Compare output sizes instead of fabricating TPS.
+      const bySpeed = rows.some((r) => Number.isFinite(r.speed));
+      const barValue = (r) => (bySpeed ? r.speed : r.output);
+      const max = Math.max(1, ...rows.map((r) => barValue(r) || 0));
+      const all = u.input + u.read + u.write;
+      const hit = all > 0 ? (u.read / all) * 100 : null;
+      const labels = t(
+        ["未缓存输入", "输出", "推理", "缓存读取", "缓存写入"],
+        ["Uncached input", "Output", "Reasoning", "Cache read", "Cache write"],
+      );
+      const keys = ["input", "output", "reason", "read", "write"];
+      const metrics = (v) => keys.map((k, i) => labels[i] + " " + number(v[k])).join(" · ");
+      const tabs = t(["本轮", "最近响应", "会话累计"], ["Turn", "Latest", "Session"]);
+      const state =
+        s.state === "running"
+          ? t("运行中", "Running")
+          : s.state === "completed"
+            ? t("已完成", "Completed")
+            : t("已停止", "Stopped");
+      const agent = { codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity" }[s.agent];
+      main.innerHTML = `
+ <div class="row"><small>${agent}</small><small class="live">● ${state}</small></div>
+ <nav>${tabs.map((v, i) => `<button data-index="${i}" aria-pressed="${scope === i}">${v}</button>`).join("")}</nav>
+ <section class="kpi">
+ <div><small>${t("最近速度", "Latest TPS")}</small><strong>${rate(rows[0]?.speed)} <sub>t/s</sub></strong>${spark(rows, "speed")}</div>
+ <div><small>${scope === 2 ? t("最近 TTFT", "Last TTFT") : "TTFT"}</small><strong>${time(scope ? s.history[0]?.ttft : s.ttft)}</strong>${spark(rows, "ttft")}</div>
+ <div><small>${t("耗时", "Elapsed")}</small><strong id="clock">${time(scope === 2 ? s.work : scope === 1 ? latest?.duration : s.time)}</strong></div>
+ </section>
+ <section><h2 class="row">Tokens <small>× ${scope === 2 ? s.totalCount : scope === 1 ? rows.length : s.count} ${t("已记录响应", "observed responses")}</small></h2>
+ <table><thead><tr><th>${t("类型", "Metric")}</th><th>${tabs[scope === 1 ? 1 : 0]}</th><th>${tabs[2]}</th></tr></thead>
+ <tbody>${keys.map((k, i) => `<tr><td>${labels[i]}</td><td class="accent">${number((scope === 1 ? latest : s.current)?.[k])}</td><td>${number(s.total[k])}</td></tr>`).join("")}</tbody></table>
+ <small>${t("推理可能已计入输出，请勿直接相加。", "Reasoning may be included in output.")}</small></section>
+ <section><div class="row"><b>${t("缓存命中率", "Cache hit")}</b><b class="live">${hit == null ? "—" : hit.toFixed(2) + "%"}</b></div>
+ ${
+   hit == null
+     ? `<small>${t("输入明细不完整或分母为零", "Missing counters or no input")}</small>`
+     : `<div class="track">${["read", "input", "write"].map((k) => `<i style="width:${(100 * u[k]) / all}%"></i>`).join("")}</div>
+ <div class="legend">${[3, 0, 4].map((i, j) => `<span style="color:var(--${["green", "accent", "gold"][j]})">● ${labels[i]} ${number(u[keys[i]])}</span>`).join("")}</div>`
+ }
+ <small>${t("读取 ÷（未缓存输入 + 读取 + 写入）", "Read / (uncached + read + write)")}</small></section>
+ <section><div class="row">${t("会话累计工作时长", "Session active time")}<b id="work">${time(s.work)}</b></div></section>
+ <section><h2>${t("最近响应", "Recent responses")} <small>${bySpeed ? "TPS" : t("输出 Token", "Output tokens")} · ${rows.length} / 24</small></h2>
+ ${rows.map((r) => `<details data-at="${Number(r.at)}" ${opened.has(String(r.at)) ? "open" : ""}><summary><small>› ${new Date(r.at).toTimeString().slice(0, 8)}</small><span><i style="width:${(100 * (barValue(r) || 0)) / max}%"></i></span>${bySpeed ? rate(r.speed) + " t/s" : "↑ " + number(r.output)} <small>${r.duration == null ? "↓ " + number(r.input) : time(r.duration)}</small></summary><small>TTFT ${time(r.ttft)} · ${metrics(r)}</small></details>`).join("")}</section>
+ <footer>${t("本地只读 · — 表示无数据", "Local, read-only · — unavailable")}</footer>`;
+    }
+    main.onclick = (e) => {
+      if (e.target.dataset.index != null) {
+        scope = Number(e.target.dataset.index);
+        render(model);
+      }
+    };
+    select.onchange = async () => render(await orca.plugin.request("language", select.value));
+    orca.on("theme", (v) => (document.documentElement.style.colorScheme = v.colorScheme));
+    orca.plugin.on("changed", render);
+    orca.plugin
+      .request("get")
+      .then(render)
+      .catch(() => (main.textContent = "Worker unavailable"));
+  </script>
+</html>
