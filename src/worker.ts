@@ -15,23 +15,40 @@ import {
   type PriceMeta,
 } from "./pricing.ts";
 
+import {
+  DEFAULT_PLUGIN_KEY,
+  UPDATE_REFRESH_MS,
+  UPDATE_RETRY_MS,
+  fetchLatestRelease,
+  loadUpdateCache,
+  normalizeVersion,
+  parsePluginListMatch,
+  parseUpdateCliResult,
+  readCurrentVersion,
+  resolveUpdateInfo,
+  saveUpdateCache,
+  type InstalledPlugin,
+  type UpdateInfo,
+} from "./updates.ts";
+
 const exec = promisify(execFile);
-async function show() {
-  // No panels.open on the worker bridge. Run the official CLI only on a user click.
-  const cli =
+function findCli() {
+  return (
     [
       process.env.ORCA_CLI_COMMAND,
       join(root, "linux-orca-cli-shim/orca"),
       "/opt/stably-orca/resources/bin/orca-ide",
-    ].find((p) => p && existsSync(p)) || "orca-ide";
+    ].find((p) => p && existsSync(p)) || "orca-ide"
+  );
+}
+async function show() {
+  // No panels.open on the worker bridge. Run the official CLI only on a user click.
+  const cli = findCli();
   const run = (...args: string[]) => exec(cli, [...args, "--json"], { timeout: 6000 });
   try {
-    const { plugins } = JSON.parse((await run("plugin", "list")).stdout).result;
-    const matches = plugins.filter((p: { pluginKey: string }) =>
-      p.pluginKey.endsWith(".agent-metrics"),
-    );
-    if (matches.length !== 1) throw Error("ambiguous");
-    await run("plugin", "open", matches[0].pluginKey, "--panel", "metrics");
+    const match = parsePluginListMatch((await run("plugin", "list")).stdout);
+    if (!match) throw Error("ambiguous");
+    await run("plugin", "open", match.pluginKey, "--panel", "metrics");
   } catch {
     return "请在右侧栏打开 Agent Metrics / Open Agent Metrics in the right sidebar.";
   }
@@ -39,12 +56,16 @@ async function show() {
 let timer: ReturnType<typeof setTimeout> | undefined;
 let priceTimer: ReturnType<typeof setTimeout> | undefined;
 let priceAbort: AbortController | undefined;
+let updateTimer: ReturnType<typeof setTimeout> | undefined;
+let updateAbort: AbortController | undefined;
 let stopped = false;
 export function deactivate() {
   stopped = true;
   clearTimeout(timer);
   clearTimeout(priceTimer);
+  clearTimeout(updateTimer);
   priceAbort?.abort();
+  updateAbort?.abort();
 }
 export default async function activate(orca: OrcaWorkerApi) {
   stopped = false;
@@ -65,7 +86,25 @@ export default async function activate(orca: OrcaWorkerApi) {
     : [];
   // Orca caps statusBarItems at 8 slots, so tools is an opt-in suffix on the existing hit item.
   let toolsInHit = (await orca.storage.get("toolsInHit")) === true;
-  const view = () => JSON.parse(JSON.stringify({ data, issue, lang, hidden, toolsInHit }));
+  const savedDismissed = await orca.storage.get("dismissedUpdateVersion");
+  let dismissedVersion = normalizeVersion(savedDismissed);
+  const currentVersion = readCurrentVersion();
+  let updateCache = loadUpdateCache();
+  let installed: InstalledPlugin | undefined;
+  let updateOverride: Partial<UpdateInfo> | undefined;
+  let inflightUpdateCheck: Promise<void> | undefined;
+  let inflightUpdateApply: Promise<void> | undefined;
+  const getUpdateInfo = (): UpdateInfo => {
+    const base = resolveUpdateInfo({
+      currentVersion,
+      cache: updateCache,
+      installed,
+      dismissedVersion,
+    });
+    return updateOverride ? { ...base, ...updateOverride } : base;
+  };
+  const view = () =>
+    JSON.parse(JSON.stringify({ data, issue, lang, hidden, toolsInHit, update: getUpdateInfo() }));
   let last = "";
   function collectCurrent() {
     try {
@@ -151,6 +190,130 @@ export default async function activate(orca: OrcaWorkerApi) {
     })();
     return inflightSync;
   }
+  async function inspectInstalled() {
+    try {
+      const { stdout } = await exec(findCli(), ["plugin", "list", "--json"], { timeout: 6000 });
+      return parsePluginListMatch(stdout);
+    } catch {
+      return;
+    }
+  }
+  function scheduleUpdateCheck(delayMs: number) {
+    clearTimeout(updateTimer);
+    if (stopped) return;
+    updateTimer = setTimeout(
+      () => {
+        void checkForUpdates();
+      },
+      Math.max(0, delayMs),
+    );
+  }
+  function checkForUpdates() {
+    if (inflightUpdateCheck) return inflightUpdateCheck;
+    clearTimeout(updateTimer);
+    const controller = new AbortController();
+    updateAbort = controller;
+    inflightUpdateCheck = (async () => {
+      try {
+        installed = (await inspectInstalled()) ?? installed;
+        if (stopped || installed?.isDev) return;
+        const res = await fetchLatestRelease({
+          etag: updateCache?.etag,
+          signal: controller.signal,
+        });
+        if (stopped) return;
+        if (res.status === "updated") {
+          updateCache = res.cache;
+        } else if (updateCache) {
+          updateCache = {
+            ...updateCache,
+            checkedAt: res.checkedAt,
+            ...(res.etag ? { etag: res.etag } : {}),
+          };
+        }
+        if (updateCache) {
+          try {
+            saveUpdateCache(updateCache);
+          } catch {
+            orca.log("Metrics: update cache write failed");
+          }
+        }
+        scheduleUpdateCheck(UPDATE_REFRESH_MS);
+      } catch {
+        if (stopped) return;
+        orca.log("Metrics: update check failed");
+        scheduleUpdateCheck(UPDATE_RETRY_MS);
+      } finally {
+        inflightUpdateCheck = undefined;
+        if (!stopped) {
+          try {
+            postIfChanged();
+          } catch {
+            orca.log("Metrics: host update failed");
+          }
+        }
+      }
+    })();
+    return inflightUpdateCheck;
+  }
+  function applyUpdate() {
+    if (inflightUpdateApply) return inflightUpdateApply;
+    inflightUpdateApply = (async () => {
+      installed = (await inspectInstalled()) ?? installed;
+      if (stopped || installed?.isDev) return;
+      const pluginKey = installed?.pluginKey ?? DEFAULT_PLUGIN_KEY;
+      const fallbackCmd = `orca-ide plugin update ${pluginKey}`;
+      updateOverride = { state: "updating", pluginKey, command: fallbackCmd };
+      try {
+        postIfChanged();
+      } catch {
+        orca.log("Metrics: host update failed");
+      }
+      try {
+        // Never pass --approve: growing permissions must stay an explicit user action.
+        const { stdout, stderr } = await exec(
+          findCli(),
+          ["plugin", "update", pluginKey, "--json"],
+          {
+            timeout: 120_000,
+          },
+        );
+        if (stopped) return;
+        const res = parseUpdateCliResult(0, stdout, stderr, pluginKey);
+        updateOverride = { ...res, pluginKey };
+      } catch (err) {
+        if (stopped) return;
+        const e = err as { code?: unknown; stdout?: unknown; stderr?: unknown };
+        if (e.code === "ENOENT") {
+          updateOverride = {
+            state: "error",
+            errorCode: "cli_missing",
+            command: fallbackCmd,
+            pluginKey,
+          };
+        } else {
+          const exitCode = typeof e.code === "number" ? e.code : 1;
+          const res = parseUpdateCliResult(
+            exitCode,
+            typeof e.stdout === "string" ? e.stdout : "",
+            typeof e.stderr === "string" ? e.stderr : "",
+            pluginKey,
+          );
+          updateOverride = { ...res, pluginKey };
+        }
+      } finally {
+        inflightUpdateApply = undefined;
+        if (!stopped) {
+          try {
+            postIfChanged();
+          } catch {
+            orca.log("Metrics: host update failed");
+          }
+        }
+      }
+    })();
+    return inflightUpdateApply;
+  }
   orca.panels.handle("visibility", async (value) => {
     if (value === "toolsInHit") {
       toolsInHit = !toolsInHit;
@@ -172,6 +335,42 @@ export default async function activate(orca: OrcaWorkerApi) {
   orca.panels.handle("get", view);
   orca.panels.handle("refreshPrices", () => {
     void syncPrices();
+    return view();
+  });
+  orca.panels.handle("checkUpdate", () => {
+    void checkForUpdates();
+    return view();
+  });
+  orca.panels.handle("applyUpdate", () => {
+    if (!inflightUpdateApply && !installed?.isDev) {
+      const pluginKey = installed?.pluginKey ?? DEFAULT_PLUGIN_KEY;
+      updateOverride = {
+        state: "updating",
+        pluginKey,
+        command: `orca-ide plugin update ${pluginKey}`,
+      };
+      void applyUpdate();
+    }
+    return view();
+  });
+  orca.panels.handle("dismissUpdate", async (value) => {
+    if (
+      updateOverride?.state === "approval" ||
+      updateOverride?.state === "error" ||
+      updateOverride?.state === "updated"
+    ) {
+      updateOverride = undefined;
+    }
+    const ver = normalizeVersion(value);
+    if (ver) {
+      dismissedVersion = ver;
+      await orca.storage.set("dismissedUpdateVersion", ver);
+    }
+    try {
+      postIfChanged();
+    } catch {
+      orca.log("Metrics: host update failed");
+    }
     return view();
   });
   orca.panels.handle("language", async (value) => {
@@ -229,4 +428,19 @@ export default async function activate(orca: OrcaWorkerApi) {
   const age = catalog ? Date.now() - catalog.fetchedAt : Infinity;
   if (age >= PRICE_REFRESH_MS) void syncPrices();
   else schedulePriceSync(PRICE_REFRESH_MS - age);
+  // Silently check GitHub Releases every 24h (skipped automatically when running as a dev plugin).
+  const updateAge = updateCache ? Date.now() - updateCache.checkedAt : Infinity;
+  if (updateAge >= UPDATE_REFRESH_MS) void checkForUpdates();
+  else {
+    void inspectInstalled().then((match) => {
+      if (stopped || !match) return;
+      installed = match;
+      try {
+        postIfChanged();
+      } catch {
+        orca.log("Metrics: host update failed");
+      }
+    });
+    scheduleUpdateCheck(UPDATE_REFRESH_MS - updateAge);
+  }
 }

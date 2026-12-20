@@ -57,7 +57,7 @@ orca-ide plugin install mochenya/orca-agent-metrics
 首次安装时，Orca 会返回 `approval_required`。确认来源为 `mochenya/orca-agent-metrics` 并核对权限后，执行返回结果中带 `--approve` 指纹的完整命令。打开一段已有对话，点击底栏任意指标即可展开 **Agent Metrics**。
 
 > [!IMPORTANT]
-> 插件以 `trusted-worker` 运行，拥有当前用户的文件访问权限。它只读访问本地会话数据库和日志，不上传聊天内容，不保存对话副本。预估花费仅匿名请求 `GET https://models.dev/api.json`（携带 `If-None-Match` 条件头），并将裁剪后的数值单价缓存到本地缓存目录。
+> 插件以 `trusted-worker` 运行，拥有当前用户的文件访问权限。它只读访问本地会话数据库和日志，不上传聊天内容，不保存对话副本。仅有的外网请求为匿名的 `GET https://models.dev/api.json`（携带 ETag 同步公开单价并本地缓存），以及正式版每 24 小时一次的匿名 `GET https://api.github.com/repos/mochenya/orca-agent-metrics/releases/latest`（仅在有新版本时显示按需更新提示条）。
 
 <details>
 <summary>指定版本、打开面板、更新与卸载</summary>

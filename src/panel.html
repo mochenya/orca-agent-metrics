@@ -262,6 +262,120 @@
       justify-content: center;
       color: var(--muted);
     }
+    .update-banner {
+      margin-top: 8px;
+      padding: 7px 9px;
+      border-radius: 7px;
+      border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+      background: var(--accent-soft);
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--fg);
+    }
+    .update-banner[hidden] {
+      display: none;
+    }
+    .update-banner.is-approval {
+      border-color: color-mix(in srgb, var(--gold) 30%, transparent);
+      background: var(--gold-soft);
+    }
+    .update-banner.is-error {
+      border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+      background: var(--danger-soft);
+    }
+    .update-banner.is-updated {
+      border-color: color-mix(in srgb, var(--read) 30%, transparent);
+      background: color-mix(in srgb, var(--read) 12%, transparent);
+    }
+    .update-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+    .update-msg {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      font-weight: 550;
+    }
+    .update-banner.is-approval .update-msg {
+      color: var(--gold);
+    }
+    .update-banner.is-error .update-msg {
+      color: var(--danger);
+    }
+    .update-banner.is-updated .update-msg {
+      color: var(--read);
+    }
+    .update-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex: 0 0 auto;
+    }
+    .update-btn {
+      height: 21px;
+      padding: 0 7px;
+      border-radius: 5px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--fg);
+      font-size: 10.5px;
+      font-weight: 550;
+      white-space: nowrap;
+    }
+    .update-btn:hover:not(:disabled) {
+      background: var(--hover);
+    }
+    .update-btn:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+    .update-btn-primary {
+      background: var(--accent);
+      border-color: transparent;
+      color: #fff;
+    }
+    .update-btn-primary:hover:not(:disabled) {
+      background: var(--accent);
+      filter: brightness(1.06);
+    }
+    .update-close {
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      border-radius: 4px;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      line-height: 1;
+    }
+    .update-close:hover {
+      background: var(--hover);
+      color: var(--fg);
+    }
+    .update-cmd {
+      display: block;
+      margin-top: 5px;
+      padding: 4px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--fg);
+      font:
+        10px/1.35 ui-monospace,
+        SFMono-Regular,
+        Menlo,
+        monospace;
+      overflow-x: auto;
+      white-space: pre;
+      user-select: all;
+    }
     #preferences {
       padding: 9px 0 10px;
       border-bottom: 1px solid var(--line);
@@ -866,6 +980,7 @@
       <span id="state-badge" class="badge"></span>
     </div>
   </header>
+  <div id="update-banner" class="update-banner" hidden role="status" aria-live="polite"></div>
   <div id="preferences" hidden>
     <div id="pref-title"></div>
     <div id="options"></div>
@@ -882,10 +997,14 @@
       prefPanel = document.querySelector("#preferences"),
       stateRow = document.querySelector("#state-row"),
       agentName = document.querySelector("#agent-name"),
-      stateBadge = document.querySelector("#state-badge");
+      stateBadge = document.querySelector("#state-badge"),
+      updateBanner = document.querySelector("#update-banner");
     let model,
       scope = 0,
-      signature = "";
+      signature = "",
+      updateSig = "",
+      copiedTimer = null,
+      copiedActive = false;
     const number = (n) => (n == null ? "—" : Number(n).toLocaleString("en-US"));
     const compact = (v) => {
       if (v == null) return "—";
@@ -1326,6 +1445,116 @@
         cur?.focus();
       }
     }
+    function copyText(text) {
+      if (navigator.clipboard?.writeText) {
+        return navigator.clipboard.writeText(text).then(
+          () => true,
+          () => fallbackCopy(text),
+        );
+      }
+      return Promise.resolve(fallbackCopy(text));
+    }
+    function fallbackCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        return document.execCommand("copy");
+      } catch {
+        return false;
+      } finally {
+        ta.remove();
+      }
+    }
+    function renderUpdateBanner(u, t) {
+      const visibleStates = ["available", "updating", "updated", "approval", "error"];
+      if (!u || u.isDev || !visibleStates.includes(u.state)) {
+        updateSig = "";
+        updateBanner.hidden = true;
+        updateBanner.innerHTML = "";
+        return;
+      }
+      const canOpen = Boolean(u.releaseUrl && orca.shell?.openExternal);
+      const sig = JSON.stringify([u, t("zh", "en"), canOpen, copiedActive]);
+      if (sig === updateSig) return;
+      updateSig = sig;
+      updateBanner.hidden = false;
+      updateBanner.className =
+        u.state === "approval"
+          ? "update-banner is-approval"
+          : u.state === "error"
+            ? "update-banner is-error"
+            : u.state === "updated"
+              ? "update-banner is-updated"
+              : "update-banner";
+      const ver = u.latestVersion ? `v${u.latestVersion}` : "";
+      const notesBtn = canOpen
+        ? `<button type="button" class="update-btn" data-update-action="notes">${t("说明", "Notes")}</button>`
+        : "";
+      const closeBtn = `<button type="button" class="update-close" data-update-action="dismiss" aria-label="${t("忽略此版本提示", "Dismiss update")}" title="${t("忽略", "Dismiss")}">×</button>`;
+      if (u.state === "available") {
+        updateBanner.innerHTML = `<div class="update-row">
+          <span class="update-msg">↑ ${t(`发现新版 ${esc(ver)}`, `Update ${esc(ver)}`)}</span>
+          <span class="update-actions">
+            ${notesBtn}
+            <button type="button" class="update-btn update-btn-primary" data-update-action="apply">${t("更新", "Update")}</button>
+            ${closeBtn}
+          </span>
+        </div>`;
+        return;
+      }
+      if (u.state === "updating") {
+        updateBanner.innerHTML = `<div class="update-row">
+          <span class="update-msg">${t(`正在更新至 ${esc(ver)}…`, `Updating to ${esc(ver)}…`)}</span>
+          <span class="update-actions"><button type="button" class="update-btn" disabled>${t("更新中", "Updating")}</button></span>
+        </div>`;
+        return;
+      }
+      if (u.state === "updated") {
+        updateBanner.innerHTML = `<div class="update-row">
+          <span class="update-msg">${t("已更新，正在重载…", "Updated, reloading…")}</span>
+          <span class="update-actions">${notesBtn}${closeBtn}</span>
+        </div>`;
+        return;
+      }
+      const cmd = u.command || "orca-ide plugin update mochenya.agent-metrics";
+      const copyLabel = copiedActive ? t("已复制", "Copied") : t("复制命令", "Copy cmd");
+      if (u.state === "approval") {
+        const msg =
+          u.errorCode === "approval_stale"
+            ? t("审批已过期，请手动确认", "Approval stale, run manually")
+            : t("需要确认新权限，请手动执行", "Approval required, run manually");
+        updateBanner.innerHTML = `<div class="update-row">
+          <span class="update-msg">${msg}</span>
+          <span class="update-actions">
+            ${notesBtn}
+            <button type="button" class="update-btn" data-update-action="copy">${copyLabel}</button>
+            ${closeBtn}
+          </span>
+        </div>
+        <code class="update-cmd">${esc(cmd)}</code>`;
+        return;
+      }
+      const errMsg =
+        u.errorCode === "git_auth_failed"
+          ? t("Git 认证失败，请手动更新", "Git auth failed, run manually")
+          : u.errorCode === "cli_missing"
+            ? t("未找到 orca-ide，请手动更新", "orca-ide not found, run manually")
+            : t("更新失败，请手动更新", "Update failed, run manually");
+      updateBanner.innerHTML = `<div class="update-row">
+        <span class="update-msg">${errMsg}</span>
+        <span class="update-actions">
+          <button type="button" class="update-btn" data-update-action="copy">${copyLabel}</button>
+          <button type="button" class="update-btn" data-update-action="apply">${t("重试", "Retry")}</button>
+          ${closeBtn}
+        </span>
+      </div>
+      <code class="update-cmd">${esc(cmd)}</code>`;
+    }
     function render(m) {
       model = m;
       const { data: s, lang, issue } = m;
@@ -1333,6 +1562,7 @@
       const t = (zh, en) => (lang === "en" ? en : zh);
       document.documentElement.lang = lang === "en" ? "en" : "zh";
       prefBtn.title = t("状态栏显示项", "Status bar items");
+      renderUpdateBanner(m.update, t);
       const options = document.querySelector("#options");
       const config = JSON.stringify([lang, m.hidden, Boolean(m.toolsInHit)]);
       if (options.dataset.config !== config) {
@@ -1603,6 +1833,48 @@
         langBtn.focus();
       }
     });
+    updateBanner.onclick = async (e) => {
+      const btn = e.target.closest("[data-update-action]");
+      if (!btn || !model?.update) return;
+      const action = btn.dataset.updateAction;
+      const u = model.update;
+      if (action === "notes" && u.releaseUrl && orca.shell?.openExternal) {
+        try {
+          await orca.shell.openExternal(u.releaseUrl);
+        } catch {
+          // Orca reports refusal or unavailability on the host side.
+        }
+        return;
+      }
+      if (action === "copy") {
+        const cmd = u.command || "orca-ide plugin update mochenya.agent-metrics";
+        const ok = await copyText(cmd);
+        if (ok) {
+          copiedActive = true;
+          clearTimeout(copiedTimer);
+          render(model);
+          copiedTimer = setTimeout(() => {
+            copiedActive = false;
+            if (model) render(model);
+          }, 1800);
+        }
+        return;
+      }
+      if (action === "dismiss") {
+        render(await orca.plugin.request("dismissUpdate", u.latestVersion || null));
+        return;
+      }
+      if (action === "apply") {
+        const t = (zh, en) => (model.lang === "en" ? en : zh);
+        renderUpdateBanner({ ...u, state: "updating" }, t);
+        try {
+          render(await orca.plugin.request("applyUpdate"));
+        } catch {
+          // Updating this plugin may restart its worker and drop the in-flight bridge request.
+          renderUpdateBanner({ ...u, state: "updated" }, t);
+        }
+      }
+    };
     main.onclick = async (e) => {
       if (e.target.closest('button[data-action="refresh-prices"]')) {
         render(await orca.plugin.request("refreshPrices"));
