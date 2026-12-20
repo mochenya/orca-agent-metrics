@@ -34,8 +34,7 @@
         sans-serif;
       font-variant-numeric: tabular-nums;
     }
-    button,
-    select {
+    button {
       font: inherit;
       color: inherit;
       background: transparent;
@@ -160,22 +159,88 @@
       gap: 5px;
       flex: 0 0 auto;
     }
-    select {
-      font-size: 11px;
-      padding: 3px 6px;
+    .lang-picker {
+      position: relative;
+    }
+    .lang-btn {
+      height: 24px;
+      padding: 0 6px 0 8px;
       border-radius: 6px;
       border: 1px solid var(--line);
       background: var(--soft);
       color: var(--muted);
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
     }
-    select:hover,
+    .lang-btn:hover,
     .icon-btn:hover {
       background: var(--hover);
       color: var(--fg);
     }
-    option {
-      background: Canvas;
-      color: CanvasText;
+    .lang-btn[aria-expanded="true"],
+    .icon-btn[aria-expanded="true"] {
+      background: var(--accent-soft);
+      border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+      color: var(--accent);
+    }
+    .chev-down {
+      width: 11px;
+      height: 11px;
+      transition: transform 0.14s ease;
+    }
+    .lang-btn[aria-expanded="true"] .chev-down {
+      transform: rotate(180deg);
+    }
+    .lang-menu {
+      position: absolute;
+      top: calc(100% + 5px);
+      right: 0;
+      z-index: 20;
+      min-width: 112px;
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      box-shadow:
+        0 8px 24px light-dark(rgba(20, 26, 40, 0.12), rgba(0, 0, 0, 0.42)),
+        0 1px 3px light-dark(rgba(20, 26, 40, 0.06), rgba(0, 0, 0, 0.25));
+    }
+    .lang-menu[hidden] {
+      display: none;
+    }
+    .lang-menu [role="option"] {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 5px 8px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      color: var(--fg);
+      text-align: left;
+      white-space: nowrap;
+    }
+    .lang-menu [role="option"]:hover,
+    .lang-menu [role="option"]:focus-visible {
+      background: var(--hover);
+      outline: none;
+    }
+    .lang-menu [role="option"][aria-selected="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .check-icon {
+      width: 12px;
+      height: 12px;
+      opacity: 0;
+    }
+    .lang-menu [role="option"][aria-selected="true"] .check-icon {
+      opacity: 1;
     }
     .icon-btn {
       width: 24px;
@@ -186,11 +251,6 @@
       align-items: center;
       justify-content: center;
       color: var(--muted);
-    }
-    .icon-btn[aria-expanded="true"] {
-      background: var(--accent-soft);
-      border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-      color: var(--accent);
     }
     #preferences {
       padding: 9px 0 10px;
@@ -625,11 +685,40 @@
     <div class="header-top">
       <span class="brand">Agent Metrics</span>
       <div class="controls">
-        <select aria-label="Status bar language">
-          <option value="icon">↓ Icons</option>
-          <option value="zh">中文</option>
-          <option value="en">English</option>
-        </select>
+        <div class="lang-picker">
+          <button
+            id="lang-btn"
+            class="lang-btn"
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-controls="lang-menu"
+            aria-label="Status bar language"
+          >
+            <span id="lang-label">↓ Icons</span>
+            <svg class="icon chev-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
+          <div
+            id="lang-menu"
+            class="lang-menu"
+            role="listbox"
+            aria-label="Status bar language"
+            hidden
+          >
+            <button type="button" role="option" data-lang="icon" aria-selected="true">
+              <span>↓ Icons</span>
+              <svg class="icon check-icon" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7" /></svg>
+            </button>
+            <button type="button" role="option" data-lang="zh" aria-selected="false">
+              <span>中文</span>
+              <svg class="icon check-icon" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7" /></svg>
+            </button>
+            <button type="button" role="option" data-lang="en" aria-selected="false">
+              <span>English</span>
+              <svg class="icon check-icon" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7" /></svg>
+            </button>
+          </div>
+        </div>
         <button
           id="pref-btn"
           class="icon-btn"
@@ -659,7 +748,11 @@
   <main><div class="empty">…</div></main>
   <script>
     const main = document.querySelector("main"),
-      select = document.querySelector("select"),
+      langPicker = document.querySelector(".lang-picker"),
+      langBtn = document.querySelector("#lang-btn"),
+      langLabel = document.querySelector("#lang-label"),
+      langMenu = document.querySelector("#lang-menu"),
+      langOpts = [...langMenu.querySelectorAll('[role="option"]')],
       prefBtn = document.querySelector("#pref-btn"),
       prefPanel = document.querySelector("#preferences"),
       stateRow = document.querySelector("#state-row"),
@@ -921,10 +1014,25 @@
         </details>
       </section>`;
     }
+    const langNames = { icon: "↓ Icons", zh: "中文", en: "English" };
+    function syncLangUI(lang) {
+      langLabel.textContent = langNames[lang] || langNames.icon;
+      for (const opt of langOpts) {
+        opt.setAttribute("aria-selected", String(opt.dataset.lang === lang));
+      }
+    }
+    function setLangMenu(open, focusSelected = false) {
+      langMenu.hidden = !open;
+      langBtn.setAttribute("aria-expanded", String(open));
+      if (open && focusSelected) {
+        const cur = langOpts.find((o) => o.getAttribute("aria-selected") === "true") || langOpts[0];
+        cur?.focus();
+      }
+    }
     function render(m) {
       model = m;
       const { data: s, lang, issue } = m;
-      select.value = lang;
+      syncLangUI(lang);
       const t = (zh, en) => (lang === "en" ? en : zh);
       document.documentElement.lang = lang === "en" ? "en" : "zh";
       prefBtn.title = t("状态栏显示项", "Status bar items");
@@ -1147,10 +1255,51 @@
         </footer>`;
     }
     prefBtn.onclick = () => {
+      setLangMenu(false);
       const open = prefPanel.hidden;
       prefPanel.hidden = !open;
       prefBtn.setAttribute("aria-expanded", String(open));
     };
+    langBtn.onclick = () => setLangMenu(langMenu.hidden, true);
+    langBtn.onkeydown = (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setLangMenu(true, true);
+      }
+    };
+    langMenu.onclick = async (e) => {
+      const opt = e.target.closest('[role="option"]');
+      if (!opt) return;
+      const next = opt.dataset.lang;
+      setLangMenu(false);
+      langBtn.focus();
+      if (next !== model?.lang) render(await orca.plugin.request("language", next));
+    };
+    langMenu.onkeydown = (e) => {
+      const i = langOpts.indexOf(document.activeElement);
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        langOpts[(i + 1) % langOpts.length]?.focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        langOpts[(i - 1 + langOpts.length) % langOpts.length]?.focus();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        langOpts[0]?.focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        langOpts[langOpts.length - 1]?.focus();
+      }
+    };
+    document.addEventListener("click", (e) => {
+      if (!langMenu.hidden && !langPicker.contains(e.target)) setLangMenu(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !langMenu.hidden) {
+        setLangMenu(false);
+        langBtn.focus();
+      }
+    });
     main.onclick = async (e) => {
       if (e.target.closest('button[data-action="refresh-prices"]')) {
         render(await orca.plugin.request("refreshPrices"));
@@ -1162,7 +1311,6 @@
         render(model);
       }
     };
-    select.onchange = async () => render(await orca.plugin.request("language", select.value));
     orca.on("theme", (v) => (document.documentElement.style.colorScheme = v.colorScheme));
     orca.plugin.on("changed", render);
     orca.plugin
