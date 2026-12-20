@@ -6,12 +6,14 @@
 orca-plugin.json       声明 trusted-worker、面板、命令和八个状态栏项
 src/
   focus.ts             只读解析当前标签和原生会话标识
-  adapters.ts          处理文件偏移、响应去重、客户端字段和时间
-  metrics.ts           纯函数聚合、单位和底栏文案
-  worker.ts            生命周期、调度、持久化偏好、Orca Host API
+  adapters.ts          处理文件偏移、响应去重、客户端字段、模型标识和时间
+  pricing.ts           models.dev 精简定价索引、跨平台磁盘缓存、ETag 同步、模型匹配与单条费用估算
+  metrics.ts           纯函数聚合（含严格费用求和）、单位和底栏文案
+  worker.ts            生命周期、调度、后台价格同步、持久化偏好、Orca Host API
   panel.html           隔离的 HTML 面板，无框架和外部资源
 tests/
   metrics.test.ts      合成事件、临时文件和内存数据库
+  pricing.test.ts      合成价格表、跨平台缓存路径、ETag 同步、阶梯价与边界测试
 ```
 
 公开的 `agent.status.changed` 面向终端状态，缺少 Native Chat 中逐条模型响应的用量。插件通过读取已保存的变化实现 L1（轮次完成）和 L2（响应完成）更新。无需接管 ACP、修改客户端或拦截模型请求。
@@ -41,7 +43,13 @@ tests/
 
 ## Worker 与面板
 
-`get` 返回 `{data, issue, lang, hidden}`，data 为 Snapshot 或 null。打开面板先订阅 `changed` 再请求当前值。Worker 只推送发生变化的视图，历史最多 24 条，聚合使用全部已采集记录。状态栏按项比较后调用 statusBar.update。`language` 和 `visibility` 写入 storage:own。点击绑定的 show 命令时，用 execFile 运行 plugin list 和 plugin open，避免拼接 shell 字符串。若插件同名冲突或找不到 CLI，可手动从右侧栏打开。
+`get` 返回 `{data, issue, lang, hidden}`，data 为 Snapshot 或 null；`refreshPrices` 触发后台价格表条件刷新并立即返回当前视图。打开面板先订阅 `changed` 再请求当前值。Worker 只推送发生变化的视图，历史最多 24 条，聚合使用全部已采集记录。面板只接收数值汇总、费用口径状态和命中的 `models.dev` 公开条目键（`provider/modelId`），不会下发本地自定义渠道名、原始模型别名或完整价格表。状态栏按项比较后调用 statusBar.update。`language` 和 `visibility` 写入 storage:own。点击绑定的 show 命令时，用 execFile 运行 plugin list 和 plugin open，避免拼接 shell 字符串。若插件同名冲突或找不到 CLI，可手动从右侧栏打开。
+
+## 价格表缓存与同步
+
+- **上游与隐私**：Worker 匿名 `GET https://models.dev/api.json` 获取公开标价（携带 `If-None-Match` ETag 条件请求），不发送任何会话内容、本地路径或模型 ID；`panel.html` 不直接联网。
+- **裁剪与缓存路径**：仅保留各模型的 `cost` 数值字段（约 7.2 MB → 0.9 MB），原子写入（同目录临时文件 + `rename`）平台标准缓存目录：`linux` 为 `$XDG_CACHE_HOME/orca-agent-metrics/models-dev-prices.json`（默认 `~/.cache/...`），`darwin` 为 `~/Library/Caches/...`，`win32` 为 `%LOCALAPPDATA%/orca-agent-metrics/models-dev-prices.json`（默认 `~/AppData/Local/...`）。
+- **刷新策略**：启动先读本地缓存并立即开始轮询，不因离线阻塞启动。缓存超过 24 小时后台静默刷新；304 仅更新 `fetchedAt`；失败保留旧缓存并 30 分钟后重试；用户可在展开的「预估花费」卡片点击「刷新」手动触发。刷新完成后重新对内存中的全部已采集历史行计价并推送视图。
 
 ## 排障
 

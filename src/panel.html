@@ -461,6 +461,154 @@
       font-size: 11px;
       color: var(--muted);
     }
+    .row-span {
+      grid-column: 1 / -1;
+      font-size: 10px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    details.cost-card > summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 5px;
+      margin: -4px -5px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    details.cost-card > summary::-webkit-details-marker {
+      display: none;
+    }
+    details.cost-card > summary:hover {
+      background: var(--soft);
+    }
+    details.cost-card[open] .chev {
+      transform: rotate(90deg);
+    }
+    .cost-num {
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: -0.2px;
+      white-space: nowrap;
+    }
+    .tier-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--gold);
+      flex: 0 0 auto;
+    }
+    .tag {
+      padding: 0 5px;
+      border-radius: 99px;
+      font-size: 10px;
+      font-weight: 550;
+      line-height: 1.55;
+      white-space: nowrap;
+      background: var(--soft);
+      color: var(--muted);
+    }
+    .tag-warn {
+      background: var(--gold-soft);
+      color: var(--gold);
+    }
+    .cost-body {
+      margin: 8px 0 0 6px;
+      padding-left: 11px;
+      border-left: 2px solid var(--line-strong);
+    }
+    .model-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 10.5px;
+    }
+    .model-key {
+      font-size: 10.5px;
+      color: var(--fg);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .tier-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: var(--gold);
+      font-weight: 550;
+      white-space: nowrap;
+      flex: 0 0 auto;
+    }
+    .cost-table {
+      margin-top: 0;
+      font-size: 11px;
+    }
+    .cost-table th {
+      font-size: 10px;
+      padding: 0 0 4px;
+    }
+    .cost-table td {
+      padding: 3px 0;
+    }
+    .cost-table tr.cost-sum td {
+      border-top: 1px dashed var(--line);
+      padding-top: 5px;
+      color: var(--muted);
+    }
+    .cost-table tr.cost-sum td:last-child {
+      color: var(--fg);
+      font-weight: 600;
+    }
+    .rate-arrow {
+      color: var(--muted);
+      font-size: 10px;
+      margin-right: 2px;
+    }
+    .val-gold {
+      color: var(--gold);
+      font-weight: 600;
+    }
+    .cost-foot {
+      margin-top: 7px;
+      padding-top: 6px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .ghost-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 10.5px;
+      padding: 2px 6px;
+      margin-right: -6px;
+      border-radius: 5px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .ghost-btn:hover:not(:disabled) {
+      background: var(--hover);
+      color: var(--fg);
+    }
+    .ghost-btn:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    .ghost-btn .icon {
+      width: 11px;
+      height: 11px;
+    }
     .empty {
       padding: 28px 8px;
       text-align: center;
@@ -541,7 +689,50 @@
             String(Math.floor(ms / 1000) % 60).padStart(2, "0") +
             "s";
     const rate = (v) => (v == null ? "—" : v.toFixed(1));
+    const esc = (v) =>
+      String(v ?? "").replace(/[&<>"']/g, (ch) =>
+        ch === "&"
+          ? "&amp;"
+          : ch === "<"
+            ? "&lt;"
+            : ch === ">"
+              ? "&gt;"
+              : ch === '"'
+                ? "&quot;"
+                : "&#39;",
+      );
+    const money = (v) =>
+      v == null
+        ? "—"
+        : v === 0
+          ? "$0.00"
+          : v < 0.01
+            ? "$" + v.toFixed(4)
+            : v < 1
+              ? "$" + v.toFixed(3)
+              : "$" + v.toFixed(2);
+    const fmtRate = (v) => {
+      if (v == null) return "—";
+      if (v === 0) return "0.00";
+      if (v >= 0.01 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-9) return v.toFixed(2);
+      return String(Number(v.toPrecision(4)));
+    };
+    const relSync = (ts, now, t) => {
+      const diff = Math.max(0, now - ts);
+      if (diff < 60000) return t("刚刚同步", "synced just now");
+      if (diff < 3600000) {
+        const m = Math.floor(diff / 60000);
+        return t(m + "m 前同步", "synced " + m + "m ago");
+      }
+      if (diff < 86400000) {
+        const h = Math.floor(diff / 3600000);
+        return t(h + "h 前同步", "synced " + h + "h ago");
+      }
+      const d = Math.floor(diff / 86400000);
+      return t(d + "d 前同步", "synced " + d + "d ago");
+    };
     const chev = `<svg class="icon chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>`;
+    const refreshIcon = `<svg class="icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`;
     function spark(rows, key) {
       const a = rows
         .map((r) => r[key])
@@ -599,6 +790,135 @@
           <span>${right}</span>
         </div>
         ${bar || `<div class="tiny" style="margin-top:4px">${t("当前会话暂无上下文窗口数据", "No context window data reported")}</div>`}
+      </section>`;
+    }
+    function costFromSingle(latest) {
+      const c = latest?.cost;
+      if (!c) return { count: latest ? 1 : 0, pricedCount: 0, tieredCount: 0, modelCount: 0 };
+      return {
+        usd: c.usd,
+        breakdown: c.breakdown,
+        count: 1,
+        pricedCount: 1,
+        tieredCount: c.tierThreshold != null ? 1 : 0,
+        tierThreshold: c.tierThreshold,
+        modelKey: c.modelKey,
+        modelCount: 1,
+        latest: c,
+        excludesCacheWrite: c.excludesCacheWrite,
+        isFree: c.isFree,
+      };
+    }
+    function renderCost(s, scope, isOpen, t) {
+      const c = scope === 1 ? costFromSingle(s.history[0]) : scope === 2 ? s.totalCost : s.cost;
+      const compare = scope === 2 ? s.cost : s.totalCost;
+      const compareLabel = scope === 2 ? t("本轮", "Turn") : t("会话累计", "Session");
+      const meta = s.priceMeta || { state: "idle" };
+      const syncing = meta.state === "syncing";
+      const tierText =
+        c.tierThreshold != null
+          ? ">" + compact(c.tierThreshold) + (c.count > 1 ? ` · ${c.tieredCount}/${c.count}` : "")
+          : "";
+      const summaryMark =
+        c.tieredCount > 0
+          ? `<i class="tier-dot" title="${esc(tierText)}"></i>`
+          : c.isFree
+            ? `<span class="tag">${t("免费", "Free")}</span>`
+            : "";
+      const rightNote =
+        c.tieredCount > 0
+          ? `<span class="tier-inline"><i class="tier-dot"></i>${esc(tierText)}</span>`
+          : c.excludesCacheWrite
+            ? `<span class="muted">${t("不含写入", "Excl. writes")}</span>`
+            : c.isFree
+              ? `<span class="muted">${t("单价为 0", "Zero rate")}</span>`
+              : c.modelCount > 1
+                ? `<span class="muted">${t("最新", "Latest")}</span>`
+                : c.latest?.match === "official"
+                  ? `<span class="muted">${t("官方参考", "Official")}</span>`
+                  : "";
+      const footText = syncing
+        ? t("models.dev · 同步中…", "models.dev · syncing…")
+        : meta.state === "error"
+          ? t("models.dev · 同步失败", "models.dev · sync failed")
+          : meta.fetchedAt != null
+            ? "models.dev · " + relSync(meta.fetchedAt, s.now, t)
+            : t("models.dev · 未同步", "models.dev · not synced");
+      const footTitle =
+        meta.state === "error" && meta.fetchedAt != null
+          ? t(
+              "上次成功：" + relSync(meta.fetchedAt, s.now, t) + " · 不含分时与订阅折扣",
+              "Last sync: " + relSync(meta.fetchedAt, s.now, t) + " · excludes peak/plan discounts",
+            )
+          : t(
+              "上游：https://models.dev/api.json（不含 DeepSeek 高峰翻倍与订阅折扣）",
+              "Source: https://models.dev/api.json (excludes peak/plan discounts)",
+            );
+      const latest = c.latest;
+      const rateItems = [
+        [t("输入", "Input"), "input", "input"],
+        [t("输出", "Output"), "output", "output"],
+        [t("缓存读", "Cache read"), "cacheRead", "read"],
+        [t("缓存写", "Cache write"), "cacheWrite", "write"],
+      ];
+      if (c.breakdown?.reason != null) {
+        rateItems.push([t("推理", "Reasoning"), "reasoning", "reason"]);
+      }
+      const rateHead =
+        c.tieredCount > 0 || c.modelCount > 1
+          ? t("单价 · 最新", "Rate · latest")
+          : t("单价 ($/1M)", "Rate ($/1M)");
+      const rateCell = (rk) => {
+        if (!latest) return "—";
+        const base = latest.baseRate[rk];
+        const applied = latest.appliedRate[rk];
+        if (latest.tierThreshold != null && applied !== base && base != null && applied != null) {
+          return `<span class="rate-arrow">${fmtRate(base)} →</span><span class="val-gold">${fmtRate(applied)}</span>`;
+        }
+        return fmtRate(applied);
+      };
+      const body = !latest
+        ? `<div class="tiny" style="padding:1px 0">${t("未匹配到公开单价（不按 0 计）", "No public rate matched (not treated as 0)")}</div>`
+        : `<div class="model-row">
+            <span class="flex-c" style="min-width:0;gap:5px">
+              <span class="model-key" title="${esc(c.modelKey)}">${esc(c.modelKey)}</span>
+              ${c.modelCount > 1 ? `<span class="tag">+${c.modelCount - 1}</span>` : ""}
+            </span>
+            ${rightNote}
+          </div>
+          ${
+            c.usd == null
+              ? `<div class="tiny" style="padding:1px 0">${t(
+                  `${c.count - c.pricedCount}/${c.count} 条未匹配或缺字段，暂不汇总`,
+                  `${c.count - c.pricedCount}/${c.count} unmatched or incomplete; total omitted`,
+                )}</div>`
+              : `<table class="cost-table">
+                  <thead><tr><th>${t("项", "Item")}</th><th>${rateHead}</th><th>${t("费用", "Cost")}</th></tr></thead>
+                  <tbody>
+                    ${rateItems
+                      .map(
+                        ([label, rk, bk]) =>
+                          `<tr><td>${label}</td><td>${rateCell(rk)}</td><td>${money(c.breakdown?.[bk])}</td></tr>`,
+                      )
+                      .join("")}
+                    <tr class="cost-sum"><td>${compareLabel}</td><td></td><td>${money(compare?.usd)}</td></tr>
+                  </tbody>
+                </table>`
+          }`;
+      return `<section>
+        <details class="cost-card"${isOpen ? " open" : ""}>
+          <summary title="${t("基于 models.dev 公开标价估算，不含分时与订阅折扣", "Estimated from models.dev public rates; excludes peak/plan discounts")}">
+            <span class="flex-c">${chev}<b>${t("预估花费", "Est. cost")}</b>${summaryMark}</span>
+            <span class="cost-num${c.usd == null ? " muted" : ""}">${money(c.usd)}</span>
+          </summary>
+          <div class="cost-body">
+            ${body}
+            <div class="cost-foot">
+              <span title="${esc(footTitle)}">${esc(footText)}</span>
+              <button type="button" class="ghost-btn" data-action="refresh-prices"${syncing ? " disabled" : ""}>${refreshIcon}${t("刷新", "Refresh")}</button>
+            </div>
+          </div>
+        </details>
       </section>`;
     }
     function render(m) {
@@ -660,6 +980,9 @@
         s.history[0],
         s.ttft,
         s.context,
+        s.cost,
+        s.totalCost,
+        s.priceMeta,
         scope,
         lang,
       ]);
@@ -676,8 +999,9 @@
         return;
       }
       signature = sig;
+      const costOpen = Boolean(main.querySelector("details.cost-card[open]"));
       const opened = new Set(
-        [...main.querySelectorAll("details[open]")].map((el) => el.dataset.at),
+        [...main.querySelectorAll("details.row-item[open]")].map((el) => el.dataset.at),
       );
       const latest = s.history[0],
         u = [s.current, latest, s.total][scope] ?? {};
@@ -728,7 +1052,16 @@
           [hitLabel, pct],
         ];
         if (r.reason != null) items.push([labels[2], number(r.reason)]);
-        return items.map(([k, v]) => `<span>${k} ${v}</span>`).join("");
+        const costText =
+          r.cost?.tierThreshold != null
+            ? `${money(r.cost.usd)} <span class="tag tag-warn">&gt;${compact(r.cost.tierThreshold)}</span>`
+            : money(r.cost?.usd);
+        items.push([t("花费", "Cost"), costText]);
+        const html = items.map(([k, v]) => `<span>${k} ${v}</span>`).join("");
+        return r.cost?.modelKey
+          ? html +
+              `<span class="row-span" title="${esc(r.cost.modelKey)}">${t("匹配", "Match")} ${esc(r.cost.modelKey)}</span>`
+          : html;
       };
       const cacheTrack =
         hit == null
@@ -749,6 +1082,7 @@
       main.innerHTML = `
         <nav>${tabs.map((v, i) => `<button type="button" data-index="${i}" aria-pressed="${scope === i}">${v}</button>`).join("")}</nav>
         ${renderContext(s.context, t)}
+        ${renderCost(s, scope, costOpen, t)}
         <section>
           <div class="kpi">
             <div>
@@ -817,7 +1151,11 @@
       prefPanel.hidden = !open;
       prefBtn.setAttribute("aria-expanded", String(open));
     };
-    main.onclick = (e) => {
+    main.onclick = async (e) => {
+      if (e.target.closest('button[data-action="refresh-prices"]')) {
+        render(await orca.plugin.request("refreshPrices"));
+        return;
+      }
       const btn = e.target.closest("button[data-index]");
       if (btn) {
         scope = Number(btn.dataset.index);

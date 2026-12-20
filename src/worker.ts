@@ -6,6 +6,14 @@ import { promisify } from "node:util";
 import { Collector } from "./adapters.ts";
 import { focus, root } from "./focus.ts";
 import { items, type Language, type Snapshot } from "./metrics.ts";
+import {
+  PRICE_REFRESH_MS,
+  PRICE_RETRY_MS,
+  fetchCatalog,
+  loadCache,
+  saveCache,
+  type PriceMeta,
+} from "./pricing.ts";
 
 const exec = promisify(execFile);
 async function show() {
@@ -29,15 +37,24 @@ async function show() {
   }
 }
 let timer: ReturnType<typeof setTimeout> | undefined;
+let priceTimer: ReturnType<typeof setTimeout> | undefined;
+let priceAbort: AbortController | undefined;
 let stopped = false;
 export function deactivate() {
   stopped = true;
   clearTimeout(timer);
+  clearTimeout(priceTimer);
+  priceAbort?.abort();
 }
 export default async function activate(orca: OrcaWorkerApi) {
   stopped = false;
   const collector = new Collector();
   const previous = new Map<string, string>();
+  let catalog = loadCache();
+  let priceMeta: PriceMeta = catalog
+    ? { fetchedAt: catalog.fetchedAt, state: "ok" }
+    : { state: "idle" };
+  let inflightSync: Promise<void> | undefined;
   let data: Snapshot | null = null;
   let issue = "loading";
   const saved = await orca.storage.get("lang");
@@ -47,6 +64,91 @@ export default async function activate(orca: OrcaWorkerApi) {
     ? prefs.filter((x): x is string => typeof x === "string")
     : [];
   const view = () => JSON.parse(JSON.stringify({ data, issue, lang, hidden }));
+  let last = "";
+  function collectCurrent() {
+    try {
+      const f = focus();
+      data =
+        f && ["codex", "opencode", "antigravity"].includes(f.agent)
+          ? collector.collect(f, Date.now(), catalog, priceMeta)
+          : null;
+      issue = data ? "" : "idle";
+    } catch {
+      data = null;
+      issue = "source";
+    }
+  }
+  function postIfChanged() {
+    const payload = view();
+    const signature = JSON.stringify({ ...payload, data: data ? { ...data, now: 0 } : null });
+    if (last !== signature) {
+      orca.panels.post("changed", payload);
+      last = signature;
+    }
+  }
+  function schedulePriceSync(delayMs: number) {
+    clearTimeout(priceTimer);
+    if (stopped) return;
+    priceTimer = setTimeout(
+      () => {
+        void syncPrices();
+      },
+      Math.max(0, delayMs),
+    );
+  }
+  function syncPrices() {
+    if (inflightSync) return inflightSync;
+    clearTimeout(priceTimer);
+    priceMeta = { fetchedAt: catalog?.fetchedAt, state: "syncing" };
+    collectCurrent();
+    try {
+      postIfChanged();
+    } catch {
+      orca.log("Metrics: host update failed");
+    }
+    const controller = new AbortController();
+    priceAbort = controller;
+    inflightSync = (async () => {
+      try {
+        const res = await fetchCatalog({ etag: catalog?.etag, signal: controller.signal });
+        if (stopped) return;
+        if (res.status === "updated") {
+          catalog = res.catalog;
+        } else if (catalog) {
+          catalog = {
+            ...catalog,
+            fetchedAt: res.fetchedAt,
+            ...(res.etag ? { etag: res.etag } : {}),
+          };
+        }
+        if (catalog) {
+          try {
+            saveCache(catalog);
+          } catch {
+            orca.log("Metrics: price cache write failed");
+          }
+          priceMeta = { fetchedAt: catalog.fetchedAt, state: "ok" };
+        }
+        schedulePriceSync(PRICE_REFRESH_MS);
+      } catch {
+        if (stopped) return;
+        priceMeta = { fetchedAt: catalog?.fetchedAt, state: "error" };
+        orca.log("Metrics: price sync failed");
+        schedulePriceSync(PRICE_RETRY_MS);
+      } finally {
+        inflightSync = undefined;
+        if (!stopped) {
+          collectCurrent();
+          try {
+            postIfChanged();
+          } catch {
+            orca.log("Metrics: host update failed");
+          }
+        }
+      }
+    })();
+    return inflightSync;
+  }
   orca.panels.handle("visibility", async (value) => {
     if (
       typeof value === "string" &&
@@ -59,6 +161,10 @@ export default async function activate(orca: OrcaWorkerApi) {
   });
   orca.commands.register("show", show);
   orca.panels.handle("get", view);
+  orca.panels.handle("refreshPrices", () => {
+    void syncPrices();
+    return view();
+  });
   orca.panels.handle("language", async (value) => {
     if (value === "icon" || value === "zh" || value === "en") {
       await orca.storage.set("lang", value);
@@ -98,24 +204,10 @@ export default async function activate(orca: OrcaWorkerApi) {
       previous.set(id, signature);
     }
   }
-  let last = "";
   async function tick() {
+    collectCurrent();
     try {
-      const f = focus();
-      data =
-        f && ["codex", "opencode", "antigravity"].includes(f.agent) ? collector.collect(f) : null;
-      issue = data ? "" : "idle";
-    } catch {
-      data = null;
-      issue = "source";
-    }
-    try {
-      const payload = view();
-      const signature = JSON.stringify({ ...payload, data: data ? { ...data, now: 0 } : null });
-      if (last !== signature) {
-        orca.panels.post("changed", payload);
-        last = signature;
-      }
+      postIfChanged();
       await refresh();
     } catch {
       orca.log("Metrics: host update failed");
@@ -124,4 +216,8 @@ export default async function activate(orca: OrcaWorkerApi) {
     if (!stopped) timer = setTimeout(tick, data?.state === "running" ? 500 : 1500);
   }
   await tick();
+  // Keep polling immediate even when offline or when models.dev has not been synced yet.
+  const age = catalog ? Date.now() - catalog.fetchedAt : Infinity;
+  if (age >= PRICE_REFRESH_MS) void syncPrices();
+  else schedulePriceSync(PRICE_REFRESH_MS - age);
 }

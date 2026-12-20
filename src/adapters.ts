@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { query, root, type Focus } from "./focus.ts";
 import { snapshot, type ResponseRow } from "./metrics.ts";
+import type { PriceCatalog, PriceMeta } from "./pricing.ts";
 
 // Keep a byte cursor: character offsets break when a UTF-8 line spans writes.
 export class Tail {
@@ -46,9 +47,14 @@ export class Codex {
   first?: number;
   started = 0;
   previous = 0;
+  model?: string;
   accept(line: string) {
-    if (!line.includes('"event_msg"')) return;
+    if (!line.includes('"event_msg"') && !line.includes('"turn_context"')) return;
     const { payload: p, timestamp, type } = JSON.parse(line);
+    if (type === "turn_context") {
+      if (typeof p?.model === "string" && p.model) this.model = p.model;
+      return;
+    }
     if (type !== "event_msg") return;
     const at = Date.parse(timestamp);
     if (p.type === "task_started") {
@@ -71,11 +77,15 @@ export class Codex {
       write,
       output: u.output_tokens,
       reason: u.reasoning_output_tokens,
+      ...(this.model ? { modelId: this.model } : {}),
+      ...(typeof p.info?.last_usage_includes_reasoning === "boolean"
+        ? { outputIncludesReasoning: p.info.last_usage_includes_reasoning }
+        : {}),
     });
   }
 }
 export function openCodeRow(data: string): ResponseRow | undefined {
-  const { tokens: u, time: t } = JSON.parse(data);
+  const { tokens: u, time: t, model: m } = JSON.parse(data);
   if (!u || !t?.completed || !t.created) return;
   const ms = t.streamed - t.firstToken;
   return {
@@ -88,6 +98,8 @@ export function openCodeRow(data: string): ResponseRow | undefined {
     duration: t.completed - t.created,
     ttft: t.firstToken >= t.created ? t.firstToken - t.created : undefined,
     speed: ms > 0 && u.output != null ? (u.output * 1000) / ms : undefined,
+    ...(typeof m?.providerID === "string" && m.providerID ? { modelProvider: m.providerID } : {}),
+    ...(typeof m?.id === "string" && m.id ? { modelId: m.id } : {}),
   };
 }
 export function agyRow(line: string): ResponseRow | undefined {
@@ -101,6 +113,7 @@ export function agyRow(line: string): ResponseRow | undefined {
     output: p.output_tokens,
     read: p.cache_read_tokens,
     write: p.cache_write_tokens,
+    ...(typeof p.model === "string" && p.model ? { modelId: p.model } : {}),
   };
 }
 function transcript(f: Focus) {
@@ -125,7 +138,7 @@ export class Collector {
   rows = new Map<string, ResponseRow>();
   updated = 0;
   path = "";
-  collect(f: Focus, now = Date.now()) {
+  collect(f: Focus, now = Date.now(), catalog?: PriceCatalog, priceMeta?: PriceMeta) {
     const key = f.agent + "/" + f.native;
     if (this.key !== key) {
       // Drop the old session on focus change. Never show another chat's metrics on I/O failure.
@@ -142,7 +155,7 @@ export class Collector {
       const records = query(db, (c) =>
         c
           .prepare(
-            "SELECT id,time_updated,json_object('tokens',json(data)->'$.tokens','time',json(data)->'$.time') AS stats FROM session_message WHERE session_id=? AND type='assistant' AND time_updated>=? ORDER BY time_updated",
+            "SELECT id,time_updated,json_object('tokens',json(data)->'$.tokens','time',json(data)->'$.time','model',json(data)->'$.model') AS stats FROM session_message WHERE session_id=? AND type='assistant' AND time_updated>=? ORDER BY time_updated",
           )
           .all(f.native, this.updated),
       );
@@ -176,6 +189,6 @@ export class Collector {
         ? this.codex.rows
         : Array.from(this.rows.values()).sort((a, b) => a.at - b.at);
     const first = this.codex.started >= start ? this.codex.first : undefined;
-    return snapshot(f.agent, f.turns, rows, now, first, f.context);
+    return snapshot(f.agent, f.turns, rows, now, first, f.context, catalog, priceMeta);
   }
 }

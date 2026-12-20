@@ -58,8 +58,15 @@ test("byte cursor handles partial UTF-8 and truncation", (t) => {
   read();
   assert.deepEqual(lines, ["3"]);
 });
-test("Codex replay, included cache and turn TTFT reset", () => {
+test("Codex replay, included cache, turn_context model and turn TTFT reset", () => {
   const c = new Codex();
+  c.accept(
+    JSON.stringify({
+      timestamp: "2026-01-01T00:00:00Z",
+      type: "turn_context",
+      payload: { model: "gpt-6.2-sol" },
+    }),
+  );
   const event = (type: string, fields = {}) =>
     c.accept(
       JSON.stringify({
@@ -70,6 +77,7 @@ test("Codex replay, included cache and turn TTFT reset", () => {
     );
   const info = {
     total_token_usage: { total_tokens: 120 },
+    last_usage_includes_reasoning: true,
     last_token_usage: {
       input_tokens: 100,
       cached_input_tokens: 80,
@@ -83,6 +91,8 @@ test("Codex replay, included cache and turn TTFT reset", () => {
   assert.equal(c.rows.length, 1);
   assert.equal(c.rows[0].input, 20);
   assert.equal(c.rows[0].output, 20);
+  assert.equal(c.rows[0].modelId, "gpt-6.2-sol");
+  assert.equal(c.rows[0].outputIncludesReasoning, true);
   event("task_complete", { time_to_first_token_ms: 33 });
   assert.equal(c.first, 33);
   event("task_started");
@@ -91,13 +101,19 @@ test("Codex replay, included cache and turn TTFT reset", () => {
 test("OpenCode measures generation only after first token, ignores pending rows", () => {
   const row = (time: object) =>
     openCodeRow(
-      JSON.stringify({ tokens: { input: 2, output: 100, cache: { read: 8, write: 0 } }, time }),
+      JSON.stringify({
+        tokens: { input: 2, output: 100, cache: { read: 8, write: 0 } },
+        model: { providerID: "opencode", id: "deepseek-v4.1-flash" },
+        time,
+      }),
     );
   assert.equal(row({ created: 100 }), undefined);
   const r = row({ created: 100, firstToken: 1100, streamed: 3100, completed: 3300 })!;
   assert.equal(r.ttft, 1000);
   assert.equal(r.speed, 50);
   assert.equal(r.duration, 3200);
+  assert.equal(r.modelProvider, "opencode");
+  assert.equal(r.modelId, "deepseek-v4.1-flash");
   assert.equal(row({ created: 100, completed: 200 })?.speed, undefined);
 });
 test("Antigravity falls back to two-term hit rate while keeping writes unknown", () => {
@@ -105,11 +121,13 @@ test("Antigravity falls back to two-term hit rate while keeping writes unknown",
     JSON.stringify({
       status: "DONE",
       created_at: "2026-01-01T00:00:00Z",
+      model: "gemini-4-neon-xhigh",
       input_tokens: 4,
       output_tokens: 2,
       cache_read_tokens: 16,
     }),
   )!;
+  assert.equal(r.modelId, "gemini-4-neon-xhigh");
   assert.deepEqual(hitStats(r), { value: 80, includesWrite: false });
   assert.equal(hit(r), 80);
   assert.equal(sum([r, { ...r, write: 0 }]).write, undefined);
