@@ -110,7 +110,7 @@ export default async function activate(orca: OrcaWorkerApi) {
     try {
       const f = focus();
       data =
-        f && ["codex", "opencode", "antigravity"].includes(f.agent)
+        f && ["codex", "opencode", "antigravity", "pi"].includes(f.agent)
           ? collector.collect(f, Date.now(), catalog, priceMeta)
           : null;
       issue = data ? "" : "idle";

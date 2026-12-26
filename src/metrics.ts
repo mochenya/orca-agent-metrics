@@ -17,6 +17,7 @@ export type ContextUsage = {
 };
 export type ResponseRow = Usage & {
   at: number;
+  auxiliary?: boolean;
   ttft?: number;
   duration?: number;
   speed?: number;
@@ -25,7 +26,10 @@ export type ResponseRow = Usage & {
   outputIncludesReasoning?: boolean;
   cost?: CostEstimate;
 };
-export type HistoryRow = Omit<ResponseRow, "modelProvider" | "modelId" | "outputIncludesReasoning">;
+export type HistoryRow = Omit<
+  ResponseRow,
+  "modelProvider" | "modelId" | "outputIncludesReasoning" | "auxiliary"
+>;
 export type CostSummary = {
   usd?: number;
   breakdown?: CostBreakdown;
@@ -283,7 +287,10 @@ export function snapshot(
   const total = sum(pricedRows);
   const turnHit = hitStats(current);
   const sessionHit = hitStats(total);
-  const history: HistoryRow[] = pricedRows
+  // Pi also bills operations such as cache warming. They affect totals, never response history.
+  const responses = pricedRows.filter((r) => !r.auxiliary);
+  const turnResponses = recent.filter((r) => !r.auxiliary);
+  const history: HistoryRow[] = responses
     .slice(-24)
     .reverse()
     .map(({ at, input, output, read, write, reason, ttft, duration, speed, cost }) => ({
@@ -314,12 +321,12 @@ export function snapshot(
     totalCost: sumCost(pricedRows),
     priceMeta: priceMeta ?? { state: "idle" as const },
     tools,
-    count: recent.length,
-    totalCount: pricedRows.length,
+    count: turnResponses.length,
+    totalCount: responses.length,
     time: elapsed([turn], now),
     work: elapsed(turns, now),
-    ttft: first ?? recent[0]?.ttft,
-    speed: recent.at(-1)?.speed,
+    ttft: first ?? turnResponses[0]?.ttft,
+    speed: turnResponses.at(-1)?.speed,
     history,
   };
 }
@@ -389,8 +396,8 @@ export function items(s: Snapshot, lang: Language, opts?: { toolsInHit?: boolean
   const appendTools = Boolean(opts?.toolsInHit && s.tools);
   return {
     agent: [
-      ({ codex: "Codex", antigravity: "Antigravity", opencode: "OpenCode" }[s.agent] ?? s.agent) +
-        (s.state === "running" ? " •" : ""),
+      ({ codex: "Codex", antigravity: "Antigravity", opencode: "OpenCode", pi: "Pi" }[s.agent] ??
+        s.agent) + (s.state === "running" ? " •" : ""),
       zh ? "打开用量面板" : "Open metrics",
     ],
     input: metric("input", label("↓", "入", "In "), zh ? "未缓存输入" : "Uncached input"),

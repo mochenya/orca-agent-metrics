@@ -84,13 +84,15 @@ orca-ide plugin uninstall mochenya.agent-metrics
 
 ## Client support
 
-| Client          | Input / Output |     Cache R / W     | Reasoning |     TTFT     | TPS | Context  |  MCP detection   |
-| --------------- | :------------: | :-----------------: | :-------: | :----------: | :-: | :------: | :--------------: |
-| **Codex**       |       ✓        |        ✓ / ✓        |     ✓     | End of turn  |  —  |  Report  |    Structured    |
-| **OpenCode**    |       ✓        |        ✓ / ✓        |     ✓     | Per response |  ✓  | Estimate | `execute` expand |
-| **Antigravity** |       ✓        | ✓ / — (excl. write) |     —     |      —       |  —  | Estimate |  `mcp_` prefix   |
+| Client          | Input / Output |     Cache R / W     |   Reasoning   |     TTFT     | TPS |      Context      |     MCP detection      |
+| --------------- | :------------: | :-----------------: | :-----------: | :----------: | :-: | :---------------: | :--------------------: |
+| **Codex**       |       ✓        |        ✓ / ✓        |       ✓       | End of turn  |  —  |      Report       |       Structured       |
+| **Pi**          |       ✓        |        ✓ / ✓        | When reported |      —       |  —  | Report / Estimate | `mcp__` + nested calls |
+| **OpenCode**    |       ✓        |        ✓ / ✓        |       ✓       | Per response |  ✓  |     Estimate      |    `execute` expand    |
+| **Antigravity** |       ✓        | ✓ / — (excl. write) |       —       |      —       |  —  |     Estimate      |     `mcp_` prefix      |
 
 - While running, the worker polls roughly every **500 ms** (1.5 s when idle) using incremental byte/timestamp cursors.
+- Pi uses the local Native Chat session file. Response duration is shown when available. Reasoning is already included in output. Session and turn totals include auxiliary usage such as cache warming. Only assistant responses appear in history.
 - Missing counters always display `—` rather than `0`. When only cache writes are missing (Antigravity), Hit falls back to `read ÷ (input + read)` and is labeled **Excl. writes**.
 - Cost estimates exclude time-of-day pricing (e.g., DeepSeek peak multipliers), batch discounts, and subscription plans.
 - Metrics depend on Orca and provider storage formats; upgrades, truncated history, or remote sessions may affect coverage. See [docs/metrics.md](docs/metrics.md) for exact formulas and data sources.

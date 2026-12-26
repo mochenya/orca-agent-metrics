@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ContextUsage, Turn } from "./metrics.ts";
 
@@ -33,7 +33,7 @@ export function parseContextUsage(raw: unknown): ContextUsage | undefined {
         : undefined;
     const inputTokens = finiteNonNegative(usage?.inputTokens);
     if (inputTokens != null) {
-      // Orca stores estimated prompt + prior output in inputTokens and leaves cache fields 0 or absent.
+      // Pi can supply separate cache counts while other clients fold them into the prompt.
       used =
         inputTokens +
         (finiteNonNegative(usage?.cacheReadInputTokens) ?? 0) +
@@ -84,82 +84,91 @@ export function focus() {
   if (!/^[\w-]+$/.test(id)) return;
   const tab = query(join(root, "profiles", id, "profile-state.db"), activeTab);
   if (!tab) return;
-  return query(join(root, "agent-session-domain.db"), (db) => {
-    const row = db
-      .prepare(
-        "SELECT r.session_id,record_json FROM agent_session_tabs t JOIN agent_session_records r USING(session_id) WHERE tab_id=?",
-      )
-      .get(tab);
-    if (!row) return;
-    const record = JSON.parse(String(row.record_json));
-    const link = record.providerHandleChain.at(-1);
-    const native: string = link?.handle.threadId ?? link?.handle.nativeId;
-    if (!native || !/^[\w-]+$/.test(native)) return;
-    const rawTurns = db
-      .prepare(
-        "SELECT item_id, json_extract(payload_json,'$.body') AS body FROM journal_items WHERE session_id=? AND kind='turn' AND hidden=0 ORDER BY ordinal",
-      )
-      .all(row.session_id!)
-      .map((r) => ({
-        itemId: String(r.item_id),
-        ...(JSON.parse(String(r.body)) as Turn & { contextUsage?: unknown }),
-      }))
-      .filter((t) => Number.isFinite(t.startedAt))
-      .sort((a, b) => a.startedAt - b.startedAt);
-    if (!rawTurns.length) return;
-    // Prefer the latest turn that actually reports contextUsage so a brand-new running turn does not flash empty.
-    let context: ContextUsage | undefined;
-    for (let i = rawTurns.length - 1; i >= 0; i--) {
-      context = parseContextUsage(rawTurns[i].contextUsage);
-      if (context) break;
-    }
-    const visibleTurnIds = new Set(rawTurns.map((t) => t.itemId));
-    const currentTurnItemId = rawTurns.at(-1)!.itemId;
-    // Read only lightweight metadata; never load tool inputs or outputs into memory.
-    const rawToolRows = db
-      .prepare(
-        "SELECT item_id, turn_item_id, json_extract(payload_json,'$.body.callId') AS call_id, json_extract(payload_json,'$.body.name') AS name, json_extract(payload_json,'$.body.state') AS state, json_extract(payload_json,'$.body.mcpIdentity') AS mcp_identity FROM journal_items WHERE session_id=? AND kind='tool-call' AND hidden=0 ORDER BY ordinal",
-      )
-      .all(row.session_id!);
-    const toolById = new Map<string, RawToolCall>();
-    for (const r of rawToolRows) {
-      const turnItemId = r.turn_item_id == null ? undefined : String(r.turn_item_id);
-      if (turnItemId && !visibleTurnIds.has(turnItemId)) continue;
-      const id = typeof r.call_id === "string" && r.call_id ? r.call_id : String(r.item_id);
-      let mcpIdentity: { server?: string; tool?: string } | undefined;
-      if (typeof r.mcp_identity === "string" && r.mcp_identity) {
-        try {
-          const parsed = JSON.parse(r.mcp_identity) as Record<string, unknown>;
-          const server = typeof parsed?.server === "string" ? parsed.server : undefined;
-          const tool = typeof parsed?.tool === "string" ? parsed.tool : undefined;
-          if (server || tool) mcpIdentity = { server, tool };
-        } catch {
-          // Ignore malformed optional metadata.
-        }
+  return query(join(root, "agent-session-domain.db"), (db) => tabFocus(db, tab));
+}
+export function tabFocus(db: DatabaseSync, tab: string) {
+  const row = db
+    .prepare(
+      "SELECT r.session_id,record_json FROM agent_session_tabs t JOIN agent_session_records r USING(session_id) WHERE tab_id=?",
+    )
+    .get(tab);
+  if (!row) return;
+  const record = JSON.parse(String(row.record_json));
+  const link = record.providerHandleChain?.at(-1);
+  const handle = link?.handle;
+  const pi = record.provider === "pi";
+  const native: unknown = pi ? handle?.nativeId : (handle?.threadId ?? handle?.nativeId);
+  if (typeof native !== "string" || !native) return;
+  if (pi) {
+    // Pi's RPC handle is a local session filename. The adapter confines it to the session root.
+    if (record.location?.executionHostId && record.location.executionHostId !== "local") return;
+    if (handle.agent && handle.agent !== "pi") return;
+    if (!isAbsolute(native) || !native.endsWith(".jsonl")) return;
+  } else if (!/^[\w-]+$/.test(native)) return;
+  const rawTurns = db
+    .prepare(
+      "SELECT item_id, json_extract(payload_json,'$.body') AS body FROM journal_items WHERE session_id=? AND kind='turn' AND hidden=0 ORDER BY ordinal",
+    )
+    .all(row.session_id!)
+    .map((r) => ({
+      itemId: String(r.item_id),
+      ...(JSON.parse(String(r.body)) as Turn & { contextUsage?: unknown }),
+    }))
+    .filter((t) => Number.isFinite(t.startedAt))
+    .sort((a, b) => a.startedAt - b.startedAt);
+  if (!rawTurns.length) return;
+  // Prefer the latest turn that actually reports contextUsage so a brand-new running turn does not flash empty.
+  let context: ContextUsage | undefined;
+  for (let i = rawTurns.length - 1; i >= 0; i--) {
+    context = parseContextUsage(rawTurns[i].contextUsage);
+    if (context) break;
+  }
+  const visibleTurnIds = new Set(rawTurns.map((t) => t.itemId));
+  const currentTurnItemId = rawTurns.at(-1)!.itemId;
+  // Read only lightweight metadata; never load tool inputs or outputs into memory.
+  const rawToolRows = db
+    .prepare(
+      "SELECT item_id, turn_item_id, json_extract(payload_json,'$.body.callId') AS call_id, json_extract(payload_json,'$.body.name') AS name, json_extract(payload_json,'$.body.state') AS state, json_extract(payload_json,'$.body.mcpIdentity') AS mcp_identity FROM journal_items WHERE session_id=? AND kind='tool-call' AND hidden=0 ORDER BY ordinal",
+    )
+    .all(row.session_id!);
+  const toolById = new Map<string, RawToolCall>();
+  for (const r of rawToolRows) {
+    const turnItemId = r.turn_item_id == null ? undefined : String(r.turn_item_id);
+    if (turnItemId && !visibleTurnIds.has(turnItemId)) continue;
+    const id = typeof r.call_id === "string" && r.call_id ? r.call_id : String(r.item_id);
+    let mcpIdentity: { server?: string; tool?: string } | undefined;
+    if (typeof r.mcp_identity === "string" && r.mcp_identity) {
+      try {
+        const parsed = JSON.parse(r.mcp_identity) as Record<string, unknown>;
+        const server = typeof parsed?.server === "string" ? parsed.server : undefined;
+        const tool = typeof parsed?.tool === "string" ? parsed.tool : undefined;
+        if (server || tool) mcpIdentity = { server, tool };
+      } catch {
+        // Ignore malformed optional metadata.
       }
-      toolById.set(id, {
-        id,
-        name: typeof r.name === "string" && r.name ? r.name : "unknown",
-        state: typeof r.state === "string" ? r.state : undefined,
-        turnItemId,
-        ...(mcpIdentity ? { mcpIdentity } : {}),
-      });
     }
-    const turns: Turn[] = rawTurns.map(({ startedAt, completedAt, state }) => ({
-      startedAt,
-      completedAt,
-      state,
-    }));
-    return {
-      agent: String(record.provider),
-      native,
-      turns,
-      currentTurnItemId,
-      toolCalls: Array.from(toolById.values()),
-      context,
-      suffix: String(link.codexRolloutSuffix ?? ""),
-      home: record.accountHome?.path as string | undefined,
-    };
-  });
+    toolById.set(id, {
+      id,
+      name: typeof r.name === "string" && r.name ? r.name : "unknown",
+      state: typeof r.state === "string" ? r.state : undefined,
+      turnItemId,
+      ...(mcpIdentity ? { mcpIdentity } : {}),
+    });
+  }
+  const turns: Turn[] = rawTurns.map(({ startedAt, completedAt, state }) => ({
+    startedAt,
+    completedAt,
+    state,
+  }));
+  return {
+    agent: String(record.provider),
+    native,
+    turns,
+    currentTurnItemId,
+    toolCalls: Array.from(toolById.values()),
+    context,
+    suffix: String(link.codexRolloutSuffix ?? ""),
+    home: record.accountHome?.path as string | undefined,
+  };
 }
 export type Focus = NonNullable<ReturnType<typeof focus>>;

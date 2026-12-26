@@ -1,6 +1,14 @@
-import { closeSync, openSync, readSync, readdirSync, statSync, existsSync } from "node:fs";
+import {
+  closeSync,
+  openSync,
+  readSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  existsSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import { query, root, type Focus, type RawToolCall } from "./focus.ts";
 import {
   snapshot,
@@ -35,8 +43,11 @@ export function classifyToolCall(
       tool: raw.mcpIdentity.tool,
     };
   }
-  if (agent === "antigravity") {
-    const match = /^mcp_([^_]+)_(.+)$/.exec(raw.name);
+  if (agent === "antigravity" || agent === "pi") {
+    const match =
+      agent === "pi"
+        ? /^mcp__([\w-]+?)__([\w-]+)$/.exec(raw.name)
+        : /^mcp_([^_]+)_(.+)$/.exec(raw.name);
     if (match) {
       return {
         name: raw.name,
@@ -86,7 +97,7 @@ export function buildToolStats(
   agent: string,
   rawTools: RawToolCall[],
   currentTurnItemId: string,
-  executeCalls?: Map<string, ExpandedSubCall[]>,
+  nestedCalls?: Map<string, ExpandedSubCall[]>,
 ): ToolStats {
   const allRecords: ToolCallRecord[] = [];
   const turnRecords: ToolCallRecord[] = [];
@@ -96,7 +107,9 @@ export function buildToolStats(
   for (const raw of rawTools) {
     const inCurrentTurn = raw.turnItemId === currentTurnItemId;
     const expanded =
-      agent === "opencode" && raw.name === "execute" ? executeCalls?.get(raw.id) : undefined;
+      agent === "pi" || (agent === "opencode" && raw.name === "execute")
+        ? nestedCalls?.get(raw.id)
+        : undefined;
     if (expanded?.length) {
       sessionWrapped++;
       if (inCurrentTurn) turnWrapped++;
@@ -230,6 +243,102 @@ export function agyRow(line: string): ResponseRow | undefined {
     ...(typeof p.model === "string" && p.model ? { modelId: p.model } : {}),
   };
 }
+function piTranscript(f: Focus) {
+  const home = f.home || process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+  const roots = [join(home, "sessions"), process.env.PI_CODING_AGENT_SESSION_DIR];
+  const file = resolve(f.native);
+  const base = roots.find((dir) => dir && isAbsolute(dir) && file.startsWith(resolve(dir) + sep));
+  if (!base || file !== f.native || !file.endsWith(".jsonl")) throw Error("pi session");
+  // A new Pi session may not be flushed until the first assistant reply.
+  if (!existsSync(file) && f.turns.at(-1)?.state === "running") return;
+  const path = realpathSync(file);
+  if (
+    !path.startsWith(realpathSync(base) + sep) ||
+    !path.endsWith(".jsonl") ||
+    !statSync(path).isFile()
+  )
+    throw Error("pi session");
+  return path;
+}
+
+function piCounter(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function piNestedCalls(nested: unknown): ExpandedSubCall[] | undefined {
+  if (!nested || typeof nested !== "object") return;
+  const { complete, calls } = nested as { complete?: boolean; calls?: unknown };
+  // Pi bounds nested metadata. A truncated list must not silently replace a whole call.
+  if (complete !== true || !Array.isArray(calls) || !calls.length) return;
+  const byId = new Map<string, ExpandedSubCall>();
+  for (const call of calls) {
+    if (typeof call?.id !== "string" || !call.id || typeof call.name !== "string" || !call.name)
+      return;
+    const state = call.status === "ok" ? "completed" : call.status;
+    byId.set(call.id, classifyToolCall("pi", { id: call.id, name: call.name, state }, false));
+  }
+  return Array.from(byId.values());
+}
+
+function acceptPi(
+  line: string,
+  rows: Map<string, ResponseRow>,
+  nestedCalls: Map<string, ExpandedSubCall[]>,
+) {
+  // Skip prompts, attachments and ordinary tool results before decoding their payloads.
+  if (!line.includes('"usage"') && !line.includes('"nestedCalls"')) return;
+  let entry;
+  try {
+    entry = JSON.parse(line);
+  } catch {
+    return; // One damaged line should not prevent the byte cursor from reaching later replies.
+  }
+  if (typeof entry?.id !== "string" || !entry.id) return;
+  const message = entry.type === "message" ? entry.message : undefined;
+  const assistant = message?.role === "assistant";
+  if (message?.role === "toolResult") {
+    if (typeof message.toolCallId === "string") {
+      const expanded = piNestedCalls(message.nestedCalls);
+      if (expanded) nestedCalls.set(message.toolCallId, expanded);
+    }
+  } else if (!assistant && !["usage", "compaction", "branch_summary"].includes(entry.type)) return;
+
+  const source = message ?? entry;
+  const u = source.usage;
+  if (!u || source.stopReason === "pending" || source.stopReason === "deferred") return;
+  // The message timestamp is request start (ms). Entry time is the later append time (ISO).
+  const at = piCounter(message?.timestamp) ?? Date.parse(entry.timestamp);
+  if (!Number.isFinite(at)) return;
+  const input = piCounter(u.input),
+    output = piCounter(u.output);
+  const read = piCounter(u.cacheRead),
+    write = piCounter(u.cacheWrite);
+  const reason = piCounter(u.reasoning);
+  const counters = [input, output, read, write, reason];
+  if (counters.every((n) => n == null)) return;
+  // Failed attempts often persist Pi's empty default usage. Keep billable partial responses.
+  if (
+    (source.stopReason === "error" || source.stopReason === "aborted") &&
+    !counters.some((n) => n != null && n > 0)
+  )
+    return;
+  const model = source.responseModel || source.model;
+  rows.set(entry.id, {
+    at,
+    input,
+    output,
+    read,
+    write,
+    reason,
+    outputIncludesReasoning: true,
+    ...(assistant ? { duration: piCounter(message.durationMs) } : { auxiliary: true }),
+    ...(typeof model === "string" && model ? { modelId: model } : {}),
+    ...(typeof source.provider === "string" && source.provider
+      ? { modelProvider: source.provider }
+      : {}),
+  });
+}
+
 function transcript(f: Focus) {
   if (f.agent === "codex") {
     const base = resolve(f.home ?? join(homedir(), ".codex"), "sessions");
@@ -250,7 +359,7 @@ export class Collector {
   tail = new Tail();
   codex = new Codex();
   rows = new Map<string, ResponseRow>();
-  executeCalls = new Map<string, ExpandedSubCall[]>();
+  nestedCalls = new Map<string, ExpandedSubCall[]>();
   executeUpdated = 0;
   updated = 0;
   path = "";
@@ -293,7 +402,7 @@ export class Collector {
             const callId = typeof er.call_id === "string" ? er.call_id : "";
             if (callId && typeof er.tool_calls === "string") {
               const expanded = expandOpenCodeExecute(JSON.parse(er.tool_calls));
-              if (expanded) this.executeCalls.set(callId, expanded);
+              if (expanded) this.nestedCalls.set(callId, expanded);
             }
             this.executeUpdated = Number(er.time_updated);
           }
@@ -302,31 +411,39 @@ export class Collector {
         }
       }
     } else {
-      this.path ||= transcript(f);
-      this.tail.read(
-        this.path,
-        () => {
-          this.codex = new Codex();
-          this.rows.clear();
-        },
-        (line) => {
-          if (f.agent === "codex") this.codex.accept(line);
-          else {
-            const r = agyRow(line);
-            if (r) {
-              // Antigravity timestamps have only second precision.
-              this.rows.set(String(JSON.parse(line).step_index), r);
+      const path = f.agent === "pi" ? piTranscript(f) : (this.path ||= transcript(f));
+      if (!path) {
+        this.tail = new Tail();
+        this.rows.clear();
+        this.nestedCalls.clear();
+      } else {
+        this.tail.read(
+          path,
+          () => {
+            this.codex = new Codex();
+            this.rows.clear();
+            this.nestedCalls.clear();
+          },
+          (line) => {
+            if (f.agent === "codex") this.codex.accept(line);
+            else if (f.agent === "pi") acceptPi(line, this.rows, this.nestedCalls);
+            else {
+              const r = agyRow(line);
+              if (r) {
+                // Antigravity timestamps have only second precision.
+                this.rows.set(String(JSON.parse(line).step_index), r);
+              }
             }
-          }
-        },
-      );
+          },
+        );
+      }
     }
     const rows =
       f.agent === "codex"
         ? this.codex.rows
         : Array.from(this.rows.values()).sort((a, b) => a.at - b.at);
     const first = this.codex.started >= start ? this.codex.first : undefined;
-    const tools = buildToolStats(f.agent, f.toolCalls, f.currentTurnItemId, this.executeCalls);
+    const tools = buildToolStats(f.agent, f.toolCalls, f.currentTurnItemId, this.nestedCalls);
     return snapshot(f.agent, f.turns, rows, now, first, f.context, catalog, priceMeta, tools);
   }
 }

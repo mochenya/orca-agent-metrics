@@ -4,7 +4,7 @@
   "name": "Orca Agent Metrics",
   "version": "0.4.1",
   "license": "MIT",
-  "description": "Live status bar metrics for Orca: track per-turn tokens, cache hits, TTFT/TPS, context window & cost across Codex, OpenCode & Antigravity.",
+  "description": "Live status bar metrics for Orca: track per-turn tokens, cache hits, TTFT/TPS, context window & cost across Codex, Pi, OpenCode & Antigravity.",
   "engines": { "orca": ">=1.4.315" },
   "execution": "trusted-worker",
   "pluginApi": 1,

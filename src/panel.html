@@ -1413,10 +1413,15 @@
       </table>`;
       const footLeft =
         cur.executeWrapped > 0
-          ? t(
-              `含 ${cur.executeWrapped} 次 execute 展开子调用`,
-              `Incl. ${cur.executeWrapped} expanded execute calls`,
-            )
+          ? s.agent === "pi"
+            ? t(
+                `已展开 ${cur.executeWrapped} 次嵌套工具调用`,
+                `Expanded ${cur.executeWrapped} nested tool calls`,
+              )
+            : t(
+                `含 ${cur.executeWrapped} 次 execute 展开子调用`,
+                `Incl. ${cur.executeWrapped} expanded execute calls`,
+              )
           : t("按 callId 去重", "Deduplicated by callId");
       return `<section>
         <details class="tools-card"${isOpen ? " open" : ""}>
@@ -1612,7 +1617,8 @@
         return;
       }
       const agent =
-        { codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity" }[s.agent] || s.agent;
+        { codex: "Codex", opencode: "OpenCode", antigravity: "Antigravity", pi: "Pi" }[s.agent] ||
+        s.agent;
       const stateText =
         s.state === "running"
           ? t("运行中", "Running")
@@ -1668,6 +1674,12 @@
             : s.history.filter((r) => r.at >= s.start);
       // Missing generation timestamps are common. Compare output sizes instead of fabricating TPS.
       const bySpeed = rows.some((r) => Number.isFinite(r.speed));
+      const byDuration = rows.some((r) => r.duration != null);
+      const historyLabel = bySpeed
+        ? "TPS"
+        : byDuration
+          ? t("输出 ↑ · 耗时 · 命中%", "Out ↑ · Time · Hit%")
+          : t("输出 ↑ · 未缓存 ↓ · 命中%", "Out ↑ · In ↓ · Hit%");
       const barValue = (r) => (bySpeed ? r.speed : r.output);
       const max = Math.max(1, ...rows.map((r) => barValue(r) || 0));
       const hasHitBase = u.input != null && u.read != null;
@@ -1767,7 +1779,7 @@
             <thead><tr><th>${t("类型", "Metric")}</th><th>${tabs[scope === 1 ? 1 : 0]}</th><th>${tabs[2]}</th></tr></thead>
             <tbody>${keys.map((k, i) => `<tr><td>${labels[i]}</td>${colVal(scope === 1 ? latest : s.current, k, scope !== 2)}${colVal(s.total, k, scope === 2)}</tr>`).join("")}</tbody>
           </table>
-          <div class="tiny" style="margin-top:3px">${t("推理可能已计入输出，请勿直接相加。", "Reasoning may be included in output.")}</div>
+          <div class="tiny" style="margin-top:3px">${s.agent === "pi" ? t("推理已计入输出。", "Output includes reasoning.") : t("推理可能已计入输出，请勿直接相加。", "Reasoning may be included in output.")}</div>
           <div class="hit-row flex-b">
             <span class="flex-c"><b>${t("缓存命中率", "Cache hit")}</b>${hit != null && !withWrite ? `<span class="badge">${t("不含写入项", "Excl. writes")}</span>` : ""}</span>
             <b class="${hit == null ? "muted" : "val-read"}">${hit == null ? "—" : hit.toFixed(2) + "%"}</b>
@@ -1777,7 +1789,7 @@
         <section>
           <div class="flex-b">
             <h2>${t("最近响应", "Recent responses")}</h2>
-            <span class="tiny">${bySpeed ? "TPS" : t("输出 ↑ · 未缓存 ↓ · 命中%", "Out ↑ · In ↓ · Hit%")} · ${rows.length} / 24</span>
+            <span class="tiny">${historyLabel} · ${rows.length} / 24</span>
           </div>
           <div class="hist">
             ${rows
@@ -1789,7 +1801,7 @@
                     <span class="flex-c muted">${chev}${new Date(r.at).toTimeString().slice(3, 8)}</span>
                     <span class="mini-track"><i class="${(barValue(r) || 0) > 0 ? "nonzero" : ""}" style="width:${(100 * (barValue(r) || 0)) / max}%"></i></span>
                     <span class="num-r">${bySpeed ? rate(r.speed) + " t/s" : "↑ " + number(r.output)}</span>
-                    <span class="muted num-r">${r.duration == null ? "↓ " + compact(r.input) : time(r.duration)}</span>
+                    <span class="muted num-r">${byDuration ? time(r.duration) : "↓ " + compact(r.input)}</span>
                     ${rowHit(r)}
                   </summary>
                   <div class="row-detail">${rowDetail(r)}</div>

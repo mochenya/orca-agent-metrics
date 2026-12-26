@@ -14,6 +14,7 @@ src/
   panel.html           隔离的 HTML 面板，无框架和外部资源
 tests/
   metrics.test.ts      合成事件、临时文件和内存数据库
+  pi.test.ts           Pi 本地句柄、增量用量、计价、嵌套工具与隐私边界
   pricing.test.ts      合成价格表、跨平台缓存路径、ETag 同步、阶梯价与边界测试
   updates.test.ts      SemVer、URL/重定向校验、开发版过滤与 CLI 退出码测试
 ```
@@ -26,6 +27,8 @@ tests/
 2. 打开 `profiles/<id>/profile-state.db`。在 `profile_state_document_parts` 的 workspaceSession 域中依次读取 activeWorktreeId、activeGroupIdByWorktree 和 tabGroups，获取活动组的 activeTabId。后台任务可能最后写入数据，因此不按文件修改时间选会话。
 3. 在 `agent-session-domain.db` 用 agent_session_tabs 关联 agent_session_records，取 providerHandleChain 最后一项的 threadId 或 nativeId。按开始时间读取 journal_items 中可见的 turn，倒序提取最新有效的 `contextUsage`（区分 `report` 与 `estimate`），并读取可见轮次关联的 `kind='tool-call'` 轻量元数据（`callId`、`name`、`state`、`mcpIdentity`，不读取 `input`/`output`）按 `callId` 去重。OpenCode 存在 `execute` 调用时，在 `src/adapters.ts` 中增量读取 `opencode.db` 的 `session_part`（`state.metadata.toolCalls`）展开子调用；无该表或为空时退回记为单次 `execute`。
 4. 切换原生标识后丢弃前一个采集器的内存状态。首次读取该记录历史，此后使用增量游标。没有可用聊天时清空展示，保留面板入口。
+
+Pi 的 `handle.nativeId` 是 JSONL 绝对路径。仅 Pi 允许路径型标识，其他客户端仍校验短 ID。适配器校验文件路径与解析符号链接后的实际路径，限定在账户的 `sessions` 目录或 Worker 环境指定的 `PI_CODING_AGENT_SESSION_DIR` 绝对目录内。无需扫描工作区或按修改时间猜测文件。运行中已有句柄但文件尚未创建时，先显示 Orca 轮次、上下文和工具统计，后续轮询再补用量。Pi 的工具子调用按 `toolCallId` 关联 Orca 可见调用，内存只保留计数所需的工具名、状态和关联标识。
 
 这是持久化焦点快照。切换后需要等 Orca 保存并且下一次采样完成。多窗口、远程主机、旧版 profile 和供应商切换前的用量没有完整覆盖。时间统计基于 Orca 可见轮次，用量基于最新关联的客户端记录，两者历史范围可能不同。
 
