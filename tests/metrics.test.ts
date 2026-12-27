@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { appendFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activeTab, parseContextUsage } from "../src/focus.ts";
 import {
   Codex,
+  Collector,
   Tail,
   openCodeRow,
   agyRow,
@@ -101,10 +102,62 @@ test("Codex replay, included cache, turn_context model and turn TTFT reset", () 
   assert.equal(c.rows[0].output, 20);
   assert.equal(c.rows[0].modelId, "gpt-6.2-sol");
   assert.equal(c.rows[0].outputIncludesReasoning, true);
-  event("task_complete", { time_to_first_token_ms: 33 });
+  event("task_started", { turn_id: "turn-1" });
+  event("task_complete", { time_to_first_token_ms: 33, turn_id: "turn-1" });
   assert.equal(c.first, 33);
-  event("task_started");
+  assert.equal(c.ttftTurnId, "turn-1");
+  event("task_started", { turn_id: "turn-2" });
   assert.equal(c.first, undefined);
+  assert.equal(c.ttftTurnId, undefined);
+});
+test("Codex TTFT matches turn_id first and tolerates independent turn timestamps", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "metrics-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const native = "session-1";
+  const suffix = "rollout-2026-01-01T00-00-00-session-1.jsonl";
+  const sessions = join(dir, "sessions");
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(
+    join(sessions, suffix),
+    [
+      JSON.stringify({
+        timestamp: "2026-01-01T00:00:00.000Z",
+        type: "event_msg",
+        payload: { type: "task_started", turn_id: "turn-1" },
+      }),
+      JSON.stringify({
+        timestamp: "2026-01-01T00:00:01.000Z",
+        type: "event_msg",
+        payload: { type: "task_complete", turn_id: "turn-1", time_to_first_token_ms: 120 },
+      }),
+    ].join("\n") + "\n",
+  );
+  const focus = (providerTurnId?: string, startedAt = Date.parse("2026-01-01T00:00:00.010Z")) => ({
+    agent: "codex",
+    native,
+    suffix,
+    home: dir,
+    turns: [
+      {
+        startedAt,
+        completedAt: startedAt + 1000,
+        state: "completed",
+        ...(providerTurnId ? { providerTurnId } : {}),
+      },
+    ],
+    currentTurnItemId: "turn-item-1",
+    toolCalls: [],
+    context: undefined,
+  });
+  // Orca records the turn 10 ms after Codex's task_started timestamp.
+  assert.equal(new Collector().collect(focus("turn-1")).ttft, 120);
+  assert.equal(new Collector().collect(focus("turn-2")).ttft, undefined);
+  // Older records without IDs fall back to a small timestamp tolerance.
+  assert.equal(new Collector().collect(focus()).ttft, 120);
+  assert.equal(
+    new Collector().collect(focus(undefined, Date.parse("2026-01-01T00:00:02.000Z"))).ttft,
+    undefined,
+  );
 });
 test("OpenCode measures generation only after first token, ignores pending rows", () => {
   const row = (time: object) =>

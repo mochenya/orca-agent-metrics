@@ -79,7 +79,12 @@ export type ToolStats = {
   turn: ToolSummary;
   session: ToolSummary;
 };
-export type Turn = { startedAt: number; completedAt?: number; state: string };
+export type Turn = {
+  startedAt: number;
+  completedAt?: number;
+  state: string;
+  providerTurnId?: string;
+};
 export type Language = "icon" | "zh" | "en";
 export const keys = ["input", "output", "read", "write", "reason"] as const;
 

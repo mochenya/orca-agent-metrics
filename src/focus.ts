@@ -107,11 +107,14 @@ export function tabFocus(db: DatabaseSync, tab: string) {
   } else if (!/^[\w-]+$/.test(native)) return;
   const rawTurns = db
     .prepare(
-      "SELECT item_id, json_extract(payload_json,'$.body') AS body FROM journal_items WHERE session_id=? AND kind='turn' AND hidden=0 ORDER BY ordinal",
+      "SELECT item_id, json_extract(payload_json,'$.body.turnId') AS provider_turn_id, json_extract(payload_json,'$.body') AS body FROM journal_items WHERE session_id=? AND kind='turn' AND hidden=0 ORDER BY ordinal",
     )
     .all(row.session_id!)
     .map((r) => ({
       itemId: String(r.item_id),
+      ...(typeof r.provider_turn_id === "string" && r.provider_turn_id
+        ? { providerTurnId: r.provider_turn_id }
+        : {}),
       ...(JSON.parse(String(r.body)) as Turn & { contextUsage?: unknown }),
     }))
     .filter((t) => Number.isFinite(t.startedAt))
@@ -155,10 +158,11 @@ export function tabFocus(db: DatabaseSync, tab: string) {
       ...(mcpIdentity ? { mcpIdentity } : {}),
     });
   }
-  const turns: Turn[] = rawTurns.map(({ startedAt, completedAt, state }) => ({
+  const turns: Turn[] = rawTurns.map(({ startedAt, completedAt, state, providerTurnId }) => ({
     startedAt,
     completedAt,
     state,
+    ...(providerTurnId ? { providerTurnId } : {}),
   }));
   return {
     agent: String(record.provider),

@@ -172,6 +172,8 @@ export class Tail {
 export class Codex {
   rows: ResponseRow[] = [];
   first?: number;
+  turnId?: string;
+  ttftTurnId?: string;
   started = 0;
   previous = 0;
   model?: string;
@@ -186,9 +188,20 @@ export class Codex {
     const at = Date.parse(timestamp);
     if (p.type === "task_started") {
       this.started = at;
+      this.turnId = typeof p.turn_id === "string" && p.turn_id ? p.turn_id : undefined;
       this.first = undefined;
+      this.ttftTurnId = undefined;
     }
-    if (p.type === "task_complete") this.first = p.time_to_first_token_ms ?? undefined;
+    if (p.type === "task_complete") {
+      this.first =
+        typeof p.time_to_first_token_ms === "number" ? p.time_to_first_token_ms : undefined;
+      this.ttftTurnId =
+        this.first == null
+          ? undefined
+          : typeof p.turn_id === "string" && p.turn_id
+            ? p.turn_id
+            : this.turnId;
+    }
     if (p.type !== "token_count") return;
     const count = p.info?.total_token_usage?.total_tokens;
     const u = p.info?.last_token_usage;
@@ -370,7 +383,8 @@ export class Collector {
       Object.assign(this, new Collector());
       this.key = key;
     }
-    const start = f.turns.at(-1)!.startedAt;
+    const turn = f.turns.at(-1)!;
+    const start = turn.startedAt;
     if (f.agent === "opencode") {
       const db = join(
         process.env.XDG_DATA_HOME || join(homedir(), ".local/share"),
@@ -442,7 +456,17 @@ export class Collector {
       f.agent === "codex"
         ? this.codex.rows
         : Array.from(this.rows.values()).sort((a, b) => a.at - b.at);
-    const first = this.codex.started >= start ? this.codex.first : undefined;
+    // Prefer the provider turn ID. Orca and Codex stamp the same turn independently,
+    // so task_started can precede Orca's startedAt by a few hundred ms. Keep a time
+    // fallback for older rollouts or profiles without turn IDs.
+    const first =
+      turn.providerTurnId && this.codex.ttftTurnId
+        ? this.codex.ttftTurnId === turn.providerTurnId
+          ? this.codex.first
+          : undefined
+        : this.codex.started >= start - 1000
+          ? this.codex.first
+          : undefined;
     const tools = buildToolStats(f.agent, f.toolCalls, f.currentTurnItemId, this.nestedCalls);
     return snapshot(f.agent, f.turns, rows, now, first, f.context, catalog, priceMeta, tools);
   }
